@@ -385,10 +385,10 @@ void TestCompletePipeline() {
     volume.volume_name = L"\\Device\\HarddiskVolume42";
     volume.drive_letter[0] = L'C';
     manager.UpdateVolumes(std::move(volumes));
-    manager.SetLogStatus(true);
     // Exercise the repair on the same session that starts both real workers.
     fake::image_path = L"\"C:\\SsdReady Test\\ssdspy.sys\"";
     Check(manager.Install(), "Start both workers after repairing the driver path");
+    manager.SetLogStatus(true);
     fake::batches_to_send.store(32);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     MonitoringStatistics statistics;

@@ -242,10 +242,9 @@ void MainDialog::OnTimer(UINT_PTR timer_id) {
   }
 
   const auto statistics = Core()->GetManager()->GetStatistics();
-  const auto monitored_seconds = (std::max)(statistics.monitored_seconds, std::uint64_t(1));
+  const auto monitored_seconds = statistics.monitored_seconds;
   const DWORD64 written_bytes = statistics.written_bytes;
   const DWORD64 rounded_bytes = statistics.rounded_written_bytes;
-  DWORD64 write_per, write_per_day;
 
   CString formatted_value;
   formatted_value = string_utils::FormatBytes(written_bytes);
@@ -263,27 +262,26 @@ void MainDialog::OnTimer(UINT_PTR timer_id) {
   SetDlgItemText(IDC_STATIC_MONITORING_TIME, formatted_value);
 
   // day values
-  write_per_day = ui_statistics::DailyBytes(written_bytes, monitored_seconds);
-  formatted_value = string_utils::FormatBytes(write_per_day);
+  formatted_value = monitored_seconds ? string_utils::FormatBytes(ui_statistics::DailyBytes(written_bytes, monitored_seconds)) : CString(L"N/A");
   SetDlgItemText(IDC_STATIC_WRITES_DAY, formatted_value);
 
-  write_per = ui_statistics::DailyBytes(rounded_bytes, monitored_seconds);
-  formatted_value = string_utils::FormatBytes(write_per);
+  formatted_value = monitored_seconds ? string_utils::FormatBytes(ui_statistics::DailyBytes(rounded_bytes, monitored_seconds)) : CString(L"N/A");
   SetDlgItemText(IDC_STATIC_WRITES_DAYW, formatted_value);
 
-  write_per = statistics.read_bytes;
-  formatted_value = string_utils::FormatBytes(write_per);
+  formatted_value = string_utils::FormatBytes(statistics.read_bytes);
   SetDlgItemText(IDC_STATIC_TOTAL_READ, formatted_value);
 
-  double write = double(DWORD64(written_bytes));  /// ( 1024 * 1024 )));
-  double read = double(DWORD64(write_per));       // / ( 1024 * 1024 )));
-
-  if (read > 0) {
-    formatted_value.Format(L"%.04g", (write / read));
+  if (statistics.read_bytes) {
+    formatted_value.Format(L"%.04g", static_cast<double>(written_bytes) / statistics.read_bytes);
   } else {
-    formatted_value = L"0";
+    formatted_value = L"N/A";
   }
   SetDlgItemText(IDC_STATIC_WRITE_READ_RAITO, formatted_value);
+  if (written_bytes)
+    formatted_value.Format(L"%.2fx", static_cast<double>(rounded_bytes) / written_bytes);
+  else
+    formatted_value = L"N/A";
+  SetDlgItemText(IDC_STATIC_AMPLIFICATION, formatted_value);
 
   formatted_value = ui_statistics::LifetimeText(estimated_endurance_bytes_, rounded_bytes, monitored_seconds);
   SetDlgItemText(IDC_STATIC_EST, formatted_value);
@@ -367,10 +365,12 @@ void MainDialog::RecalculateToolbar() {
   MoveControlLeftTo(IDC_STATIC_01_00, (dx * 2) + first_button_rect.left, button_width);
   MoveControlLeftTo(IDC_STATIC_01_01, (dx * 2) + first_button_rect.left, button_width);
   MoveControlLeftTo(IDC_STATIC_01_02, (dx * 2) + first_button_rect.left, button_width);
+  MoveControlLeftTo(IDC_STATIC_AMPLIFICATION_LABEL, (dx * 2) + first_button_rect.left, button_width);
 
   MoveControlLeftTo(IDC_STATIC_WRITES_DAY, (dx * 3) + first_button_rect.left, button_width);
   MoveControlLeftTo(IDC_STATIC_WRITES_DAYW, (dx * 3) + first_button_rect.left, button_width);
   MoveControlLeftTo(IDC_STATIC_WRITE_READ_RAITO, (dx * 3) + first_button_rect.left, button_width);
+  MoveControlLeftTo(IDC_STATIC_AMPLIFICATION, (dx * 3) + first_button_rect.left, button_width);
 
   MoveControlLeftTo(IDC_STATIC_02_00, (dx * 4) + first_button_rect.left, button_width);
   MoveControlLeftTo(IDC_STATIC_02_01, (dx * 4) + first_button_rect.left, button_width);
@@ -608,7 +608,11 @@ INT_PTR MainDialog::OnToolHitTest(CPoint point, TOOLINFO* tool_info) const {
         break;
       case IDC_STATIC_01_02:
       case IDC_STATIC_WRITE_READ_RAITO:
-        tooltip = L"Written data divided by read data";
+        tooltip = L"Ratio of bytes written to bytes read";
+        break;
+      case IDC_STATIC_AMPLIFICATION_LABEL:
+      case IDC_STATIC_AMPLIFICATION:
+        tooltip = L"Total 4 KiB-rounded write bytes divided by actual write bytes; not physical NAND amplification";
         break;
       case IDC_STATIC_02_00:
       case IDC_STATIC_TOTAL_OPERATIONS:
@@ -616,7 +620,7 @@ INT_PTR MainDialog::OnToolHitTest(CPoint point, TOOLINFO* tool_info) const {
         break;
       case IDC_STATIC_02_01:
       case IDC_STATIC_TOTAL_FILES:
-        tooltip = L"Total number of unique files that had some writes";
+        tooltip = L"Files retained in saved history; new writes are counted by process, not filename";
         break;
       case IDC_STATIC_02_02:
       case IDC_STATIC_MONITORING_TIME:

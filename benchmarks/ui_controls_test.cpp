@@ -335,6 +335,8 @@ int main() {
     Check(ui_statistics::DailyBytes(1, 2) == 43200, "Fractional bytes/second preserved");
     Check(ui_statistics::DailyBytes(123, 0) == 0, "Zero monitoring time handled");
     Check(ui_statistics::DailyBytes(123, 86400) == 123, "One-day values unchanged");
+    Check(ui_statistics::DailyBytes(UINT64_MAX - 1, UINT64_MAX) == 86399, "Fractional day rate never rounds up");
+    Check(ui_statistics::LifetimeText(365, 1, 172800) == L"2.00 years", "Lifetime retains sub-byte daily rates");
     Check(ui_statistics::DailyBytes((std::numeric_limits<std::uint64_t>::max)(), 1) == (std::numeric_limits<std::uint64_t>::max)(),
           "Daily estimate saturates on overflow");
     parent.DestroyWindow();

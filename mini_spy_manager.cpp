@@ -533,6 +533,8 @@ void MiniSpyManager::InitiateCleanUp() {
   }
   unprocessed_batches_ready_.notify_all();
   stop_ready_.notify_all();
+  if (GetLogStatus())
+    SetLogStatus(false);
 }
 
 MiniSpyManager::EventBatchPtr MiniSpyManager::GetNextBatchToProcess(bool wait_for_batch) {

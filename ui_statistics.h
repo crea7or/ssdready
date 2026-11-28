@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <intrin.h>
 
 namespace ui_statistics {
 inline std::uint64_t DailyBytes(std::uint64_t bytes, std::uint64_t seconds) {
@@ -14,16 +15,17 @@ inline std::uint64_t DailyBytes(std::uint64_t bytes, std::uint64_t seconds) {
   const auto whole = bytes / seconds;
   if (whole > kMaximum / kSecondsPerDay)
     return kMaximum;
-  const auto fraction = static_cast<std::uint64_t>(static_cast<long double>(bytes % seconds) * kSecondsPerDay / seconds);
+  std::uint64_t high, remainder;
+  const auto low = _umul128(bytes % seconds, kSecondsPerDay, &high);
+  const auto fraction = _udiv128(high, low, seconds, &remainder);
   const auto total = whole * kSecondsPerDay;
   return total > kMaximum - fraction ? kMaximum : total + fraction;
 }
 
 inline CString LifetimeText(std::uint64_t endurance_bytes, std::uint64_t rounded_bytes, std::uint64_t seconds) {
-  const auto daily = DailyBytes(rounded_bytes, seconds);
-  if (seconds <= 300 || daily == 0)
+  if (seconds <= 300 || rounded_bytes == 0)
     return L"Calculating";
-  const double days = static_cast<double>(endurance_bytes) / daily;
+  const double days = (static_cast<double>(endurance_bytes) / rounded_bytes) * (static_cast<double>(seconds) / 86400);
   CString result;
   if (days < 30)
     result.Format(L"%.0f days", days);

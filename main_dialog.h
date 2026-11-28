@@ -50,20 +50,20 @@ class MainDialog : public ResizableDialog {
 
   // The combo box borrows these addresses; fixed storage keeps them stable.
   std::array<DriveSizeOption, 14> drive_sizes_{{
-      {L"32Gb", 32},
-      {L"40Gb", 40},
-      {L"64Gb", 64},
-      {L"80Gb", 80},
-      {L"120Gb", 120},
-      {L"160Gb", 160},
-      {L"180Gb", 180},
-      {L"240Gb", 240},
-      {L"256Gb", 256},
-      {L"320Gb", 320},
-      {L"512Gb", 512},
-      {L"1Tb", 1024},
-      {L"2Tb", 2048},
-      {L"4Tb", 4096},
+      {L"32 GiB", 32},
+      {L"40 GiB", 40},
+      {L"64 GiB", 64},
+      {L"80 GiB", 80},
+      {L"120 GiB", 120},
+      {L"160 GiB", 160},
+      {L"180 GiB", 180},
+      {L"240 GiB", 240},
+      {L"256 GiB", 256},
+      {L"320 GiB", 320},
+      {L"512 GiB", 512},
+      {L"1 TiB", 1024},
+      {L"2 TiB", 2048},
+      {L"4 TiB", 4096},
   }};
 
   UINT_PTR timer_ = 0;
