@@ -16,6 +16,7 @@
 #include "log_viewer_dialog.h"
 #include "monitoring_tree_ctrl.h"
 #include "resizable_dialog.h"
+#include "processes_dialog.h"
 #include "styled_button.h"
 #include "ui_statistics.h"
 
@@ -199,6 +200,19 @@ void TestDialogs(CWnd& parent) {
   Check(after.left - before.left == 60 && after.top - before.top == 40, "Deferred relative layout applied once");
   Check(after.Size() == before.Size(), "Moving controls preserves their sizes");
   dialog.DestroyWindow();
+
+  ProcessesDialog processes(nullptr, TRUE, &parent);
+  Check(processes.Create(IDD_DIALOG_PROCESSES, &parent) && (processes.GetStyle() & WS_THICKFRAME), "Processes dialog allows resizing");
+  CRect list_before, list_after;
+  processes.GetDlgItem(IDC_LIST_PROCESS)->GetWindowRect(list_before);
+  processes.GetDlgItem(IDOK)->GetWindowRect(before);
+  processes.GetWindowRect(window);
+  processes.SetWindowPos(nullptr, 0, 0, window.Width() + 100, window.Height() + 50, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+  processes.GetDlgItem(IDC_LIST_PROCESS)->GetWindowRect(list_after);
+  processes.GetDlgItem(IDOK)->GetWindowRect(after);
+  Check(list_after.Width() == list_before.Width() + 100 && list_after.Height() == list_before.Height() + 50 &&
+            after.left == before.left + 100 && after.top == before.top + 50, "Process rows grow and OK stays anchored");
+  processes.DestroyWindow();
 }
 
 void TestProcessingRateControls(CWnd& parent) {

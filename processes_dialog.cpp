@@ -11,29 +11,28 @@
 // ProcessesDialog dialog
 
 ProcessesDialog::ProcessesDialog(TreeItem* tree_item, BOOL all, CWnd* parent /*=nullptr*/)
-    : DialogBase(ProcessesDialog::kDialogId, parent) {
+    : ResizableDialog(ProcessesDialog::kDialogId, parent) {
   tree_item_ = tree_item;
   all_ = all;
 }
 
 void ProcessesDialog::DoDataExchange(CDataExchange* exchange) {
-  DialogBase::DoDataExchange(exchange);
+  ResizableDialog::DoDataExchange(exchange);
   DDX_Control(exchange, IDC_LIST_PROCESS, list_);
   DDX_Control(exchange, IDOK, ok_);
 }
 
-BEGIN_MESSAGE_MAP(ProcessesDialog, DialogBase)
+BEGIN_MESSAGE_MAP(ProcessesDialog, ResizableDialog)
 END_MESSAGE_MAP()
 
 // ProcessesDialog message handlers
 BOOL ProcessesDialog::OnInitDialog() {
-  DialogBase::OnInitDialog();
+  ResizableDialog::OnInitDialog();
 
-  CRect rect;
-  list_.GetClientRect(rect);
-  const int written_width = rect.Width() / 4;
-  list_.InsertColumn(0, L"Process Name", LVCFMT_LEFT, rect.Width() - written_width);
-  list_.InsertColumn(1, L"Written", LVCFMT_LEFT, written_width);
+  list_.InsertColumn(0, L"Process Name", LVCFMT_LEFT);
+  list_.InsertColumn(1, L"Written", LVCFMT_RIGHT);
+  list_.InsertColumn(2, L"4 KiB rounded", LVCFMT_RIGHT);
+  list_.InsertColumn(3, L"Est. factor", LVCFMT_RIGHT);
 
   list_.SetBkColor(Core()->GetControlBk());
   list_.SetTextColor(Core()->GetTextColor());
@@ -49,8 +48,7 @@ BOOL ProcessesDialog::OnInitDialog() {
   list_.SetColumnsCallback(&SetColumns);
 
   list_.AllowAutoResize(TRUE);
-  list_.CheckColumnsWidth();
-  list_.UpdateWindow();
+  SetColumns(&list_);
 
   const auto written = string_utils::FormatBytes(snapshot.written_bytes);
   CString summary;
@@ -65,10 +63,18 @@ BOOL ProcessesDialog::OnInitDialog() {
 void ProcessesDialog::SetColumns(SortableListCtrl* list_ctrl) {
   CRect list_rect;
   list_ctrl->GetClientRect(&list_rect);
-  int list_ctrl_size = list_rect.Width();  // - ( GetSystemMetrics( SM_CXEDGE ) * 2 );
+  const int width = list_rect.Width();
+  const int bytes = width / 5, ratio = width / 6;
+  list_ctrl->SetColumnWidth(0, width - 2 * bytes - ratio);
+  list_ctrl->SetColumnWidth(1, bytes);
+  list_ctrl->SetColumnWidth(2, bytes);
+  list_ctrl->SetColumnWidth(3, ratio);
+}
 
-  int width1_5 = (list_ctrl_size / 4);
-
-  list_ctrl->SetColumnWidth(0, list_ctrl_size - width1_5);
-  list_ctrl->SetColumnWidth(1, width1_5);
+void ProcessesDialog::RecalculateLayout() {
+  int dx, dy;
+  GetNewOffset(dx, dy);
+  MoveSizeWidth(IDC_STATIC_ITEM, dx);
+  MoveSizeSize(IDC_LIST_PROCESS, dx, dy);
+  MoveSizePos(IDOK, dx, dy);
 }

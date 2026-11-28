@@ -15,6 +15,8 @@ class ProcessListCtrl : public SortableListCtrl {
   struct Row {
     ProcessStatistics statistics;
     CString formatted_bytes;
+    CString rounded, factor;
+    COLORREF factor_color = CLR_DEFAULT;
   };
 
   std::vector<Row> rows_;
@@ -22,5 +24,6 @@ class ProcessListCtrl : public SortableListCtrl {
  protected:
 
   afx_msg void OnGetdispinfo(NMHDR* header, LRESULT* result);
+  afx_msg void OnCustomDraw(NMHDR* header, LRESULT* result);
   DECLARE_MESSAGE_MAP()
 };

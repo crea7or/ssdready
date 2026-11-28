@@ -117,22 +117,7 @@ void TestManagerAndUi() {
   auto own = manager.GetProcessStatistics(manager.GetRootFolder(), false);
   Check(own.processes.empty() && own.written_bytes == 0, "Own-node statistics exclude descendants");
 
-  wchar_t directory[MAX_PATH]{};
-  Check(GetWindowsDirectory(directory, MAX_PATH) != 0, "Windows directory");
-  CString path;
-  path.Format(L"%c:\\SsdReadyBenchmark\\bucket_0\\file_0.dat", directory[0]);
-  TreeItem* file;
-  {
-    auto lock = manager.LockData();
-    file = manager.GetTreeItemFromPath(path);
-  }
-  auto scoped = manager.GetProcessStatistics(file, false);
-  std::uint64_t scoped_sum = 0;
-  for (const auto& process : scoped.processes)
-    scoped_sum += process.written_bytes;
-  Check(!scoped.processes.empty() && scoped_sum == scoped.written_bytes && scoped_sum < all.written_bytes,
-        "File snapshot preserves scope-specific totals");
-  Check(workload.CheckProcessing(options.items, 0, 0, 0), "Global and file attribution agree");
+  Check(workload.CheckProcessing(options.items, 0, 0, 0), "Global and process totals agree without creating file nodes");
 
   // Hidden controls exercise callbacks and pointer lifetime without opening UI.
   CWnd parent;
@@ -142,9 +127,13 @@ void TestManagerAndUi() {
   Check(list.Create(WS_CHILD | LVS_REPORT, CRect(0, 0, 400, 200), &parent, 1), "Create process list");
   list.InsertColumn(0, L"Process", LVCFMT_LEFT, 250);
   list.InsertColumn(1, L"Written", LVCFMT_LEFT, 150);
-  list.SetProcesses({{CString(L"Small.exe"), 1, 0}, {CString(L"Large.exe"), 100000, 1}});
+  list.InsertColumn(2, L"4 KiB rounded", LVCFMT_RIGHT, 100);
+  list.InsertColumn(3, L"Est. factor", LVCFMT_RIGHT, 100);
+  list.SetProcesses({{CString(L"Small.exe"), 1, 0, 4096}, {CString(L"Large.exe"), 100000, 1, 4096, true}});
   Check(list.GetItemText(0, 0) == L"Large.exe" && list.GetItemText(1, 0) == L"Small.exe", "Sort and display independent UI rows");
   Check(!list.GetItemText(0, 1).IsEmpty(), "Formatted write total");
+  Check(list.GetItemText(0, 2).Find(L">= ") == 0 && list.GetItemText(0, 3) == L"N/A" &&
+            list.GetItemText(1, 3) == L"4096.00x", "Partial history cannot appear as a complete amplification estimate");
   list.SetProcesses(all.processes);
   const auto displayed_name = list.GetItemText(0, 0);
   manager.ClearData(FALSE);

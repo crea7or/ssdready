@@ -1,12 +1,12 @@
 #pragma once
 
-#include "dialog_base.h"
+#include "resizable_dialog.h"
 #include "process_list_ctrl.h"
 #include "styled_button.h"
 
 // ProcessesDialog dialog
 
-class ProcessesDialog : public DialogBase {
+class ProcessesDialog : public ResizableDialog {
  public:
 
   ProcessesDialog(TreeItem* tree_item, BOOL all, CWnd* parent = nullptr);  // standard constructor
@@ -29,6 +29,7 @@ class ProcessesDialog : public DialogBase {
  protected:
 
   BOOL OnInitDialog() override;
+  void RecalculateLayout() override;
 
   ProcessListCtrl list_;
 };
