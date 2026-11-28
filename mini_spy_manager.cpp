@@ -44,9 +44,17 @@ bool MiniSpyManager::UpdateVolumes(DriveInfoListPtr new_volumes) {
 }
 
 void MiniSpyManager::ClearData(BOOL clear_tree) {
+  struct RetiredHistory {
+    FolderTreeItem root;
+    decltype(items_by_path_) paths;
+    ProcessStatisticsStore processes;
+  };
+  auto retired = std::make_unique<RetiredHistory>();
   auto lock = LockData();
   if (clear_tree && Core() && Core()->GetTreeControl())
-    Core()->GetTreeControl()->DeleteAllItems();
+    Core()->GetTreeControl()->ClearModelItems();
+  const bool dispose_async = root_folder_.GetChildrenCount() || !process_statistics_.records().empty();
+  root_folder_.DetachForDisposal(retired->root);
   root_folder_.Clear();
   statistics_ = {};
   statistics_.last_time = static_cast<std::uint64_t>(time(nullptr));
@@ -54,12 +62,26 @@ void MiniSpyManager::ClearData(BOOL clear_tree) {
   time_remainder_ = {};
   ResetProcessingRate();
   read_bytes_.store(0, std::memory_order_relaxed);
-  items_by_path_.clear();
+  items_by_path_.swap(retired->paths);
   process_name_resolver_.RequestClear();
-  process_statistics_.Clear();
+  std::swap(process_statistics_, retired->processes);
   if (clear_tree) {
     history_save_allowed_ = true;
     AppLog::Get().Add(L"Collected monitoring data cleared.");
+  }
+  std::erase_if(history_disposals_, [](auto& job) {
+    return job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+  });
+  if (dispose_async) {
+    try {
+      history_disposals_.reserve(history_disposals_.size() + 1);
+      history_disposals_.push_back(std::async(std::launch::async, [old = std::move(retired)]() mutable {
+        // Release inside the worker, not when the future's shared state is destroyed.
+        old.reset();
+      }));
+    } catch (const std::system_error&) {
+      // No worker available: normal RAII still releases the retired model.
+    }
   }
 }
 

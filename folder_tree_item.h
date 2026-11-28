@@ -15,6 +15,11 @@ class FolderTreeItem : public TreeItem {
   int GetImage() const override;
   TreeItem* GetItemByPath(CStringArray* parts, int index, BOOL is_file) override;
   void Clear() override;
+  // Transfer ownership for destruction only. No traversal or reparenting;
+  // the detached nodes must never be used as a live tree.
+  void DetachForDisposal(FolderTreeItem& empty) {
+    contents_.swap(empty.contents_);
+  }
   // Commit a completely loaded tree; retain the root's UI handle and repair
   // immediate parent pointers after transferring the owned children.
   void TakeContents(FolderTreeItem&& source);

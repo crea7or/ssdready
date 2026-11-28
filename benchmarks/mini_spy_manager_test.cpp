@@ -339,6 +339,28 @@ void TestSnapshots() {
         "Concurrent UI snapshots stay coherent and shutdown drains all accepted batches");
 }
 
+void TestLargeClear() {
+  TestCore core;
+  auto& manager = core.manager();
+  {
+    auto lock = manager.LockData();
+    CString path;
+    for (int i = 0; i < 100000; ++i) {
+      path.Format(L"C:\\history\\%d\\%d.dat", i / 1000, i);
+      manager.GetTreeItemFromPath(path)->AddWrite(1);
+    }
+  }
+  const auto start = std::chrono::steady_clock::now();
+  manager.ClearData();
+  const auto latency = std::chrono::steady_clock::now() - start;
+  Check(!manager.GetItemCount() && !manager.GetRootFolder()->GetChildrenCount(), "Large clear immediately publishes empty history");
+  manager.GetTreeItemFromPath(L"C:\\history\\99\\99999.dat")->AddWrite(5);
+  Check(manager.GetRootFolder()->GetWriteSizeTotal() == 5 && manager.GetItemCount() == 1, "Old path index cannot reach retired nodes");
+  manager.ClearData();
+  std::cout << "ClearData caller latency (100000 files, no native tree): "
+            << std::chrono::duration<double, std::milli>(latency).count() << " ms\n";
+}
+
 void TestProcessingRate() {
   TestCore core;
   auto& manager = core.manager();
@@ -392,6 +414,7 @@ int main() {
     TestProcessRounding();
     TestHistory();
     TestSnapshots();
+    TestLargeClear();
     TestProcessingRate();
     std::cout << "Driver record bounds, reparse data, transactional history, concurrent snapshots and processing rate passed.\n";
     return 0;

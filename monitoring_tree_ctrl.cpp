@@ -62,6 +62,14 @@ void MonitoringTreeCtrl::EndUpdate() {
   }
 }
 
+void MonitoringTreeCtrl::ClearModelItems() {
+  if (!GetCount())
+    return;
+  UpdateBatch batch(*this);
+  NoteTreeChange();
+  DeleteAllItems();
+}
+
 void MonitoringTreeCtrl::SortChildrenIfNeeded(HTREEITEM parent) {
   HTREEITEM previous = GetChildItem(parent);
   if (previous == nullptr)

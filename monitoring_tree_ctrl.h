@@ -31,6 +31,7 @@ class MonitoringTreeCtrl : public CTreeCtrl {
   };
 
   BOOL AddModelItem(TreeItem* item);
+  void ClearModelItems();
   void NotifyItemsChanged();
   void RefreshSortOrder();
   TreeItem* GetSelectedModelItem();

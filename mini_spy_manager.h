@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -190,4 +191,6 @@ class MiniSpyManager {
   std::deque<EventBatchPtr> pending_batches_;
   std::size_t queued_item_count_ = 0;
   FolderTreeItem root_folder_;
+  // Async futures join on destruction, before the rest of the manager is torn down.
+  std::vector<std::future<void>> history_disposals_;
 };
