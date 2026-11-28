@@ -18,7 +18,46 @@ DriveSizeComboBox::~DriveSizeComboBox() {
 
 BEGIN_MESSAGE_MAP(DriveSizeComboBox, CComboBox)
 ON_WM_CTLCOLOR_REFLECT()
+ON_WM_PAINT()
 END_MESSAGE_MAP()
+
+void DriveSizeComboBox::OnPaint() {
+  CPaintDC dc(this);
+  CRect bounds;
+  GetClientRect(bounds);
+  dc.FillSolidRect(bounds, Core()->GetWindowBk());
+  COMBOBOXINFO info{sizeof(info)};
+  if (!::GetComboBoxInfo(m_hWnd, &info))
+    return;
+
+  CRect field(info.rcItem);
+  dc.FillSolidRect(field, Core()->GetControlBk());
+  const auto index = GetCurSel();
+  if (index != CB_ERR) {
+    auto* item = static_cast<DriveSizeOption*>(GetItemDataPtr(index));
+    if (item && reinterpret_cast<INT_PTR>(item) != CB_ERR) {
+      const int saved = dc.SaveDC();
+      if (auto* font = GetFont())
+        dc.SelectObject(font);
+      dc.SetBkMode(TRANSPARENT);
+      dc.SetTextColor(Core()->GetTextColor());
+      dc.DrawText(item->GetDisplaySize(), field, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+      dc.RestoreDC(saved);
+    }
+  }
+  // Draw the chevron ourselves: native themes paint its whole button white.
+  const CRect button(info.rcButton);
+  const auto center = button.CenterPoint();
+  const int radius = (std::max)(2, button.Width() / 5);
+  CPen pen(PS_SOLID, 1, Core()->GetTextColor());
+  auto* old_pen = dc.SelectObject(&pen);
+  dc.MoveTo(center.x - radius, center.y - radius / 2);
+  dc.LineTo(center.x, center.y + radius / 2);
+  dc.LineTo(center.x + radius + 1, center.y - radius / 2 - 1);
+  dc.SelectObject(old_pen);
+  if (::GetFocus() == m_hWnd && !(SendMessage(WM_QUERYUISTATE) & UISF_HIDEFOCUS))
+    dc.DrawFocusRect(field);
+}
 
 HBRUSH DriveSizeComboBox::CtlColor(CDC* dc, UINT) {
   dc->SetBkColor(Core()->GetControlBk());

@@ -13,6 +13,7 @@ class DriveSizeComboBox : public CComboBox {
  protected:
 
   HBRUSH CtlColor(CDC* dc, UINT color_type);
+  afx_msg void OnPaint();
   CBrush background_;
 
   void DrawItem(LPDRAWITEMSTRUCT draw_item) override;
