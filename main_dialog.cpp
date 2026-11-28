@@ -520,7 +520,7 @@ void MainDialog::OnTrayRightClick() {
         OnBnClickedButtonBuy();
         break;
       case ID_CONTEXTMENU_EXIT:
-        OnCancel();
+        PostMessage(WM_CLOSE);
         break;
     }
   }
