@@ -17,7 +17,7 @@ not describe the licensing of this open-source repository.
 - Monitor selected drives with the SsdSpy filesystem minifilter.
 - View written and read bytes, write operations, file counts, and monitoring time.
 - Compare actual write sizes with a per-operation 4 KiB rounded estimate.
-- Inspect write activity by process; browse file and folder details saved by older versions.
+- Inspect write activity by process, file, or folder.
 - Estimate daily writes and approximate SSD lifetime from the observed workload.
 - Display current and peak event-processing throughput for the current run.
 - Save monitoring history between runs using a compact, checksummed version 3
@@ -41,7 +41,7 @@ use the older write-counting heuristic.
 For filenames, the filter asks Filter Manager for the normalized path, then
 the opened path. Paging writes use only cached names. If neither is available
 (for example, for some filesystem metadata), the app still counts the bytes.
-The app does not retain filenames for new writes. A saturated record queue can drop writes.
+Writes without a resolved name appear under `#:\unknown.file`. A saturated record queue can drop writes.
 
 To check write capture on a test machine, build the optional
 `driver_writeback_test` target in `benchmarks`. With the rebuilt driver attached

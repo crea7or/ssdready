@@ -117,7 +117,7 @@ void TestManagerAndUi() {
   auto own = manager.GetProcessStatistics(manager.GetRootFolder(), false);
   Check(own.processes.empty() && own.written_bytes == 0, "Own-node statistics exclude descendants");
 
-  Check(workload.CheckProcessing(options.items, 0, 0, 0), "Global and process totals agree without creating file nodes");
+  Check(workload.CheckProcessing(options.items, 0, 0, 0), "Global, process, and file totals agree");
 
   // Hidden controls exercise callbacks and pointer lifetime without opening UI.
   CWnd parent;

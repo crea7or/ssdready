@@ -76,6 +76,7 @@ void DriveSelectorDialog::OnBnClickedOk() {
         manager->DetachDeviceFromFilter(drive);
       }
     }
+    manager->UpdateVolumes(std::make_unique<DriveInfoList>(*volumes_));
     auto* settings = Core()->GetInterfaceSettings();
     settings->selected_drives_ = selected.IsEmpty() ? CString(InterfaceSettings::kNoSelectedDrives) : selected;
     if (!settings->SaveSettings()) {

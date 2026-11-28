@@ -94,7 +94,8 @@ void TestRecords() {
   record = Record();
   Check(record.Retrieve(manager) == 1, "Valid write is accepted");
   auto batch = manager.GetNextBatchToProcess();
-  Check(batch && batch->size() == 1 && !batch->front().process_name.IsEmpty(), "Write includes process attribution");
+  Check(batch && batch->size() == 1 && !batch->front().process_name.IsEmpty() && batch->front().file_name == L"C:\\Folder\\file.dat",
+        "Legacy driver record retains its mapped filename and process");
   Check(manager.GetStatistics().read_bytes == 3, "Read accounting follows publication");
 
   const std::wstring leaf = std::wstring(180, L'a') + L"\\" + std::wstring(160, L'b') + L"-\u8cc7\u6599.dat";
@@ -237,15 +238,16 @@ void TestProcessRounding() {
     Check(first.Retrieve(manager) == 1 && manager.ProcessNextLogRecord(), "Account individual writes");
   }
   Check(second.Retrieve(manager) == 1 && manager.ProcessNextLogRecord(), "Add sibling write");
-  Check(second.Retrieve(manager) == 1, "Queue process-only record");
+  Check(second.Retrieve(manager) == 1, "Queue another write to the same file");
   Check(manager.ProcessNextLogRecord(), "Process the queued write");
   Check(manager.SaveMonitoredItems() && manager.LoadMonitoredItems(), "Reload rounded history");
   const auto all = manager.GetProcessStatistics(nullptr, true);
   Check(all.processes.size() == 1 && all.processes[0].written_bytes == 12303 &&
             all.processes[0].rounded_written_bytes == 7 * 4096 && !all.processes[0].has_legacy_writes &&
             manager.GetRoundedWritten() == 7 * 4096 && all.written_bytes == 12303,
-        "Global and process totals round each write, including when file logging is off");
-  Check(manager.GetRootFolder()->GetChildrenCount() == 0, "No file or folder nodes retained after save and reload");
+        "Global and process totals round each write");
+  Check(manager.GetItemCount() == 2 && manager.GetRootFolder()->GetWriteSizeTotal() == 12303,
+        "Both files and their write totals survive save and reload");
 }
 
 void TestHistory() {
@@ -266,7 +268,6 @@ void TestHistory() {
         "Version 3 statistics preserve all monitoring counters");
   // Independently create a version 1 manager file, including its process slots.
   {
-    manager.GetTreeItemFromPath(L"C:\\historical.dat")->AddWrite(7, 0);
     File legacy(FALSE, FALSE);
     const DWORD legacy_version = 1;
     const auto processes = manager.GetProcessStatistics();
@@ -290,8 +291,8 @@ void TestHistory() {
   Check(manager.GetProcessedItemsPerSecond() == 0, "Restored history is not counted as newly processed events");
   Check(manager.GetMaxProcessedItemsPerSecond() == 0, "Restored historical totals do not set the current run's peak");
   Check(record.Retrieve(manager) == 1 && manager.ProcessNextLogRecord(), "Cached path is safe after reload");
-  Check(manager.GetRootFolder()->GetWriteSizeTotal() == 7 && manager.GetTotalWritten() == 14,
-        "Legacy file history remains intact; new writes update global statistics only");
+  Check(manager.GetRootFolder()->GetWriteSizeTotal() == 14 && manager.GetTotalWritten() == 14,
+        "New writes update the restored tree and global totals");
   const auto expected = manager.GetStatistics();
   auto* original_root = manager.GetRootFolder();
   auto invalid = saved;

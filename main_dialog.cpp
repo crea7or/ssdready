@@ -620,7 +620,7 @@ INT_PTR MainDialog::OnToolHitTest(CPoint point, TOOLINFO* tool_info) const {
         break;
       case IDC_STATIC_02_01:
       case IDC_STATIC_TOTAL_FILES:
-        tooltip = L"Files retained in saved history; new writes are counted by process, not filename";
+        tooltip = L"Number of distinct file paths in the monitored tree";
         break;
       case IDC_STATIC_02_02:
       case IDC_STATIC_MONITORING_TIME:

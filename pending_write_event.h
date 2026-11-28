@@ -1,7 +1,8 @@
 #pragma once
 
-// The PID is resolved by the producer; the consumer needs only the process name and size.
+// Own both names after the driver's receive buffer is reused.
 struct PendingWriteEvent {
+  CString file_name;
   CString process_name;
   DWORD64 written_bytes = 0;
 };

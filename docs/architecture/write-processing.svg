@@ -55,17 +55,17 @@
 <text x="1281" y="299" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">AddTotalReaded(ReadDataLength)</text>
 <text x="1281" y="321" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">new PendingWriteEvent</text>
 <text x="1281" y="343" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">PID: DWORD; write size: DWORD64</text>
-<text x="1281" y="365" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Filename copied unless DoNotLogFiles</text>
+<text x="1281" y="365" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Store the mapped file path</text>
 <text x="1281" y="387" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Read total is updated outside model lock</text>
 <rect x="1665" y="225" width="355" height="305" rx="12" fill="#E9F4EF" stroke="#397D65" stroke-width="1.5"/>
-<text x="1681" y="256" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#20354A">5 · Optional process name</text>
+<text x="1681" y="256" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#20354A">5 · Resolve process name</text>
 <text x="1681" y="277" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A"></text>
-<text x="1681" y="299" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">CollectProcessesInformation enabled?</text>
-<text x="1681" y="321" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">GetProcessNameById(PID)</text>
-<text x="1681" y="343" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Linear runtimeProcess cache lookup</text>
+<text x="1681" y="299" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Use the requestor PID</text>
+<text x="1681" y="321" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">ResolveProcessById(PID)</text>
+<text x="1681" y="343" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Look up the PID in the resolver cache</text>
 <text x="1681" y="365" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Cache miss: process/module APIs; fallback</text>
 <text x="1681" y="387" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">snapshot enumeration</text>
-<text x="1681" y="409" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Uses processed-model mutex</text>
+<text x="1681" y="409" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Store the name in the pending event</text>
 <rect x="2065" y="225" width="355" height="305" rx="12" fill="#F2ECFA" stroke="#796094" stroke-width="1.5"/>
 <text x="2081" y="256" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#20354A">6 · Queue and debug log</text>
 <text x="2081" y="277" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A"></text>
@@ -88,32 +88,32 @@
 <rect x="465" y="735" width="355" height="315" rx="12" fill="#E9F4EF" stroke="#397D65" stroke-width="1.5"/>
 <text x="481" y="766" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#20354A">8 · Resolve volume path</text>
 <text x="481" y="787" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A"></text>
-<text x="481" y="809" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">DoNotLogFiles: skip path conversion</text>
-<text x="481" y="831" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Otherwise VolumeToDriveName()</text>
+<text x="481" y="809" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Map the name before queueing</text>
+<text x="481" y="831" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">VolumeToDriveName()</text>
 <text x="481" y="853" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Match volume prefix against drive list</text>
-<text x="481" y="875" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Uses drives mutex</text>
-<text x="481" y="897" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Failure: skip file/global-byte updates;</text>
-<text x="481" y="919" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">event is still counted and deleted</text>
+<text x="481" y="875" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Use the latest volume snapshot</text>
+<text x="481" y="897" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Missing name: use #:\unknown.file</text>
+<text x="481" y="919" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Keep the write in the totals</text>
 <rect x="865" y="735" width="355" height="315" rx="12" fill="#E9F4EF" stroke="#397D65" stroke-width="1.5"/>
 <text x="881" y="766" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#20354A">9 · Resolve file/folder node</text>
 <text x="881" y="787" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A"></text>
 <text x="881" y="809" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Hold processed-model mutex</text>
-<text x="881" y="831" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Skip this stage in totals-only mode</text>
+<text x="881" y="831" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Look up the file for each accepted write</text>
 <text x="881" y="853" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Full-path unordered_map cache lookup</text>
-<text x="881" y="875" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Miss: GetFileAttributes + split path</text>
+<text x="881" y="875" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Miss: split the path into components</text>
 <text x="881" y="897" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Recursive child-name scan; create nodes</text>
 <text x="881" y="919" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Cache path → tree pointer</text>
 <text x="881" y="941" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">New nodes PostMessage to UI tree</text>
 <rect x="1265" y="735" width="355" height="315" rx="12" fill="#E9F4EF" stroke="#397D65" stroke-width="1.5"/>
-<text x="1281" y="766" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#20354A">10 · Optional attribution</text>
+<text x="1281" y="766" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#20354A">10 · Process attribution</text>
 <text x="1281" y="787" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A"></text>
-<text x="1281" y="809" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">ResolveProcess(): match process</text>
+<text x="1281" y="809" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Match the process</text>
 <text x="1281" y="831" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">basename, case insensitive</text>
-<text x="1281" y="853" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Create CEProcess if absent</text>
+<text x="1281" y="853" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Create a process record if absent</text>
 <text x="1281" y="875" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Add bytes to global process total</text>
 <text x="1281" y="897" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">SetProcessWrite(): find/create node link by</text>
 <text x="1281" y="919" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">process_index</text>
-<text x="1281" y="941" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Skip when collection is disabled</text>
+<text x="1281" y="941" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A">Track actual and 4 KiB-rounded bytes</text>
 <rect x="1665" y="735" width="355" height="315" rx="12" fill="#E9F4EF" stroke="#397D65" stroke-width="1.5"/>
 <text x="1681" y="766" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" fill="#20354A">11 · Update statistics</text>
 <text x="1681" y="787" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" fill="#20354A"></text>
@@ -144,14 +144,14 @@
 <text x="81" y="1385" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">PID is used for name resolution / debug output; persisted process identity is a</text>
 <text x="81" y="1408" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">name-based index.</text>
 <rect x="875" y="1170" width="705" height="300" rx="12" fill="#FFF9E9" stroke="#A89053" stroke-width="1.5"/>
-<text x="891" y="1202" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="700" fill="#20354A">Configuration branches</text>
+<text x="891" y="1202" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="700" fill="#20354A">Capture behavior</text>
 <text x="891" y="1224" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A"></text>
-<text x="891" y="1247" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">DoNotLogFiles: skip filenames, volume conversion, tree nodes and process totals;</text>
-<text x="891" y="1270" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">retain global write statistics.</text>
-<text x="891" y="1293" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">CollectProcessesInformation: controls name resolution and per-process attribution.</text>
+<text x="891" y="1247" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">Each accepted write updates the file tree</text>
+<text x="891" y="1270" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">and contributes to global write statistics.</text>
+<text x="891" y="1293" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">The same write is attributed to its process.</text>
 <text x="891" y="1316" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">GetLogStatus(): start/pause admission of driver records.</text>
-<text x="891" y="1339" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">Unprocessed-log macros are currently enabled in pch.h; the raw log path is</text>
-<text x="891" y="1362" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">hardcoded.</text>
+<text x="891" y="1339" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A">Accepted batches drain even after monitoring is paused.</text>
+<text x="891" y="1362" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A"></text>
 <rect x="1685" y="1170" width="705" height="300" rx="12" fill="#FFF9E9" stroke="#A89053" stroke-width="1.5"/>
 <text x="1701" y="1202" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="700" fill="#20354A">Current processing boundaries</text>
 <text x="1701" y="1224" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" fill="#20354A"></text>

@@ -114,7 +114,7 @@ void MiniSpyManager::SetLogStatus(bool enabled) {
   if (changed) {
     ResetProcessingRate();
     if (enabled) {
-      AppLog::Get().Add(L"Monitoring started. Collecting per-process totals without file details.");
+      AppLog::Get().Add(L"Monitoring started. Collecting file and process write totals.");
     } else {
       AppLog::Get().Add(L"Monitoring paused; already queued events will finish processing.");
     }
@@ -409,7 +409,8 @@ bool MiniSpyManager::ProcessNextLogRecord(bool wait_for_batch) {
     const auto end = (std::min)(begin + kProcessingChunkSize, batch->size());
     for (std::size_t index = begin; index < end; ++index) {
       const auto& item = (*batch)[index];
-      process_statistics_.AddWrite(item.process_name, item.written_bytes);
+      const auto process = process_statistics_.AddWrite(item.process_name, item.written_bytes);
+      GetTreeItemFromPath(item.file_name)->AddWrite(item.written_bytes, process);
       AddTotalWritten(item.written_bytes);
       ++statistics_.operations;
     }
@@ -518,6 +519,7 @@ std::size_t MiniSpyManager::RetrieveLogRecordsBatch(void* buffer, DWORD bytes_re
         ((type & RECORD_TYPE_NONCACHED_WRITE) || !(data.IrpFlags & kInputOperation) || std::wmemchr(name, L'$', end - name))) {
       auto& item = items->emplace_back();
       ResolveProcessById(static_cast<DWORD>(data.ProcessId), item.process_name);
+      VolumeToDriveName(name, item.file_name);
       item.written_bytes = data.WriteDataLength;
       read_bytes += data.ReadDataLength;
     }
@@ -714,6 +716,7 @@ void MiniSpyManager::AttachTo(const CString& drives) {
   AppLog::Get().Add(L"Drive monitoring: {} selected volumes, {} attached, {} attachment failures.", selected, attached, failures);
   if (selected == 0)
     AppLog::Get().Add(L"No eligible drives match the selection. Shadow copies and volumes without a drive letter are excluded.");
+  UpdateVolumes(std::move(volumes));
 }
 
 BOOL MiniSpyManager::AttachDeviceToFilter(DriveInfo& drive) {
