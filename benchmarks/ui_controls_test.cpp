@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "benchmark_workload.h"
 #include "buffered_device_context.h"
 #include "dialog_base.h"
 #include "drive_list_ctrl.h"
@@ -15,8 +16,9 @@
 #include "folder_tree_item.h"
 #include "log_viewer_dialog.h"
 #include "monitoring_tree_ctrl.h"
-#include "resizable_dialog.h"
+#include "process_paths_dialog.h"
 #include "processes_dialog.h"
+#include "resizable_dialog.h"
 #include "styled_button.h"
 #include "ui_statistics.h"
 
@@ -211,7 +213,127 @@ void TestDialogs(CWnd& parent) {
   processes.GetDlgItem(IDC_LIST_PROCESS)->GetWindowRect(list_after);
   processes.GetDlgItem(IDOK)->GetWindowRect(after);
   Check(list_after.Width() == list_before.Width() + 100 && list_after.Height() == list_before.Height() + 50 &&
-            after.left == before.left + 100 && after.top == before.top + 50, "Process rows grow and OK stays anchored");
+            after.left == before.left + 100 && after.top == before.top + 50,
+        "Process rows grow and OK stays anchored");
+  processes.DestroyWindow();
+}
+
+class ProcessDialogProbe : public ProcessesDialog {
+ public:
+
+  using ProcessesDialog::ProcessesDialog;
+  ProcessPathsSnapshot opened;
+  int opens = 0;
+
+ protected:
+
+  void OpenProcessPaths(ProcessPathsSnapshot snapshot) override {
+    opened = std::move(snapshot);
+    ++opens;
+  }
+};
+
+class PathDialogProbe : public ProcessPathsDialog {
+ public:
+
+  using ProcessPathsDialog::ProcessPathsDialog;
+  CString revealed;
+  int reveals = 0;
+
+ protected:
+
+  void RevealPath(CString path) override {
+    revealed = std::move(path);
+    ++reveals;
+  }
+};
+
+void TestProcessPaths(CWnd& parent) {
+  struct RestoreCore {
+    ApplicationCore* previous = g_application_core;
+
+    ~RestoreCore() {
+      g_application_core = previous;
+    }
+  } restore;
+
+  ssdready_benchmark::Options options;
+  options.items = 32;
+  options.unique_paths = 8;
+  options.processes = 2;
+  ssdready_benchmark::Workload workload(options);
+  Check(workload.Retrieve() == options.items && workload.Process() == options.items, "Prepare attributed path data");
+  auto& manager = workload.manager();
+  auto* scope = const_cast<TreeItem*>(manager.GetRootFolder()->GetChild(0));
+  ProcessDialogProbe processes(scope, TRUE, &parent);
+  Check(processes.Create(IDD_DIALOG_PROCESSES, &parent), "Create scoped process dialog");
+  auto* process_list = static_cast<ProcessListCtrl*>(processes.GetDlgItem(IDC_LIST_PROCESS));
+  Check(process_list->GetItemCount() > 0, "Process rows exist");
+  const int row = process_list->GetItemCount() - 1;
+  const auto expected_name = process_list->GetProcessAt(row)->name;
+  NMITEMACTIVATE activation{};
+  activation.hdr.hwndFrom = process_list->GetSafeHwnd();
+  activation.hdr.idFrom = IDC_LIST_PROCESS;
+  activation.hdr.code = NM_DBLCLK;
+  activation.iItem = row;
+  processes.SendMessage(WM_NOTIFY, IDC_LIST_PROCESS, reinterpret_cast<LPARAM>(&activation));
+  Check(processes.opens == 1 && processes.opened.process_name == expected_name && !processes.opened.paths.empty(),
+        "Double-click opens the clicked process's scoped path snapshot");
+  activation.iItem = -1;
+  processes.SendMessage(WM_NOTIFY, IDC_LIST_PROCESS, reinterpret_cast<LPARAM>(&activation));
+  Check(processes.opens == 1, "Whitespace does not open a path window");
+
+  ProcessPathsSnapshot snapshot;
+  snapshot.process_name = L"writer.exe";
+  snapshot.scope_name = L"C:\\scope\\";
+  snapshot.paths = {{CString(L"C:\\scope\\a"), 9, 8192, true},
+                    {CString(L"C:\\scope\\b"), 1ULL << 40, 1ULL << 40, false},
+                    {CString(L"C:\\scope\\c"), 10, 4096, false}};
+  PathDialogProbe paths(std::move(snapshot), &processes);
+  Check(paths.Create(IDD_DIALOG_PROCESS_PATHS, &processes), "Create path dialog with matching parent style");
+  Check((paths.GetStyle() & (WS_THICKFRAME | WS_MAXIMIZEBOX)) == (WS_THICKFRAME | WS_MAXIMIZEBOX), "Path dialog resizes and maximizes");
+  auto* list = static_cast<ProcessPathsListCtrl*>(paths.GetDlgItem(IDC_LIST_PROCESS_PATHS));
+  Check(list->GetItemText(0, 0) == L"C:\\scope\\b", "Default sorting uses full 64-bit write counts");
+  NMHEADER column{};
+  column.hdr.hwndFrom = list->GetHeaderCtrl()->GetSafeHwnd();
+  column.hdr.code = HDN_ITEMCLICKW;
+  column.iItem = 0;
+  list->SendMessage(WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&column));
+  Check(list->GetItemText(0, 0) == L"C:\\scope\\a" && list->GetItemText(0, 2).Find(L">= ") == 0, "Path sorting and legacy rounded marker");
+  list->SendMessage(WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&column));
+  Check(list->GetItemText(0, 0) == L"C:\\scope\\c", "Repeated column click reverses sorting");
+  list->SortByColumn(2);
+  Check(list->GetItemText(0, 0) == L"C:\\scope\\b", "Rounded sorting is numeric");
+  NMITEMACTIVATE path_activation{};
+  path_activation.hdr.hwndFrom = list->GetSafeHwnd();
+  path_activation.hdr.idFrom = IDC_LIST_PROCESS_PATHS;
+  path_activation.hdr.code = NM_DBLCLK;
+  path_activation.iItem = 1;
+  const CString clicked_path = list->GetItemText(1, 0);
+  paths.SendMessage(WM_NOTIFY, IDC_LIST_PROCESS_PATHS, reinterpret_cast<LPARAM>(&path_activation));
+  Check(paths.reveals == 1 && paths.revealed == clicked_path, "Double-click reveals the clicked sorted row, not its old vector position");
+  path_activation.iItem = -1;
+  paths.SendMessage(WM_NOTIFY, IDC_LIST_PROCESS_PATHS, reinterpret_cast<LPARAM>(&path_activation));
+  Check(paths.reveals == 1 && !list->GetPathAt(-1), "Blank path-list space does not launch Explorer");
+  CRect window, before, after, button, resized;
+  paths.GetWindowRect(window);
+  list->GetWindowRect(before);
+  paths.GetDlgItem(IDOK)->GetWindowRect(button);
+  paths.SetWindowPos(nullptr, 0, 0, window.Width() + 120, window.Height() + 60, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+  list->GetWindowRect(after);
+  paths.GetDlgItem(IDOK)->GetWindowRect(resized);
+  Check(after.Width() == before.Width() + 120 && after.Height() == before.Height() + 60 && resized.left == button.left + 120 &&
+            resized.top == button.top + 60,
+        "Path list fills resized window and OK stays anchored");
+  MINMAXINFO limits{};
+  paths.SendMessage(WM_GETMINMAXINFO, 0, reinterpret_cast<LPARAM>(&limits));
+  Check(limits.ptMinTrackSize.x == window.Width() && limits.ptMinTrackSize.y == window.Height(), "Path window preserves minimum size");
+  manager.ClearData(FALSE);
+  Check(list->GetItemText(0, 0) == L"C:\\scope\\b", "Path window owns its rows across history reset");
+  activation.iItem = row;
+  processes.SendMessage(WM_NOTIFY, IDC_LIST_PROCESS, reinterpret_cast<LPARAM>(&activation));
+  Check(processes.opens == 2 && processes.opened.stale, "An old process window cannot use a deleted scope or reused ID");
+  paths.DestroyWindow();
   processes.DestroyWindow();
 }
 
@@ -327,6 +449,7 @@ int main() {
     TestDriveList(parent);
     TestIcons(parent);
     TestDialogs(parent);
+    TestProcessPaths(parent);
     TestProcessingRateControls(parent);
     TestLogViewer(parent);
     const auto lifetime = ui_statistics::LifetimeText(150ULL * 365 * 4096, 4096, 86400);

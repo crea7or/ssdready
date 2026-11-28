@@ -49,10 +49,12 @@ void MiniSpyManager::ClearData(BOOL clear_tree) {
     decltype(items_by_path_) paths;
     ProcessStatisticsStore processes;
   };
+
   auto retired = std::make_unique<RetiredHistory>();
   auto lock = LockData();
   if (clear_tree && Core() && Core()->GetTreeControl())
     Core()->GetTreeControl()->ClearModelItems();
+  ++history_generation_;
   const bool dispose_async = root_folder_.GetChildrenCount() || !process_statistics_.records().empty();
   root_folder_.DetachForDisposal(retired->root);
   root_folder_.Clear();
@@ -279,6 +281,7 @@ BOOL MiniSpyManager::LoadMonitoredItems() try {
   if (Core()->GetTreeControl())
     Core()->GetTreeControl()->DeleteAllItems();
   root_folder_.TakeContents(std::move(root));
+  ++history_generation_;
   process_statistics_ = std::move(processes);
   statistics_ = statistics;
   statistics_.items = root_folder_.CountFiles();
@@ -661,6 +664,7 @@ ProcessStatisticsSnapshot MiniSpyManager::GetProcessStatistics(TreeItem* item, b
     include_children = true;
   }
   ProcessStatisticsSnapshot snapshot;
+  snapshot.history_generation = history_generation_;
   snapshot.item_name = item->GetAlias();
   if (item == &root_folder_ && include_children) {
     snapshot.written_bytes = statistics_.written_bytes;
@@ -672,8 +676,75 @@ ProcessStatisticsSnapshot MiniSpyManager::GetProcessStatistics(TreeItem* item, b
   snapshot.processes.reserve(links.size());
   for (const auto& link : links) {
     const auto* process = process_statistics_.Get(link.process_index);
-    snapshot.processes.push_back({process ? process->name : CString(L"< unknown >"), link.written_bytes, link.process_index,
-                                  link.rounded_written_bytes, link.has_legacy_writes});
+    snapshot.processes.push_back({process ? process->name : CString(L"< unknown >"),
+                                  link.written_bytes,
+                                  link.process_index,
+                                  link.rounded_written_bytes,
+                                  link.has_legacy_writes});
+  }
+  return snapshot;
+}
+
+ProcessPathsSnapshot MiniSpyManager::GetProcessPaths(std::size_t process_index,
+                                                     const TreeItem* scope,
+                                                     bool include_children,
+                                                     std::uint64_t history_generation) {
+  auto lock = LockData();
+  ProcessPathsSnapshot snapshot;
+  // Check before dereferencing scope: a reset/load may have destroyed that node
+  // and reused the selected process's index for an unrelated executable.
+  if (history_generation != history_generation_) {
+    snapshot.stale = true;
+    return snapshot;
+  }
+  const auto* process = process_statistics_.Get(process_index);
+  if (!process) {
+    snapshot.stale = true;
+    return snapshot;
+  }
+  snapshot.process_name = process->name;
+  if (!scope) {
+    scope = &root_folder_;
+    include_children = true;
+  }
+  scope->GetFullPath(&snapshot.scope_name);
+  if (scope == &root_folder_)
+    snapshot.scope_name = L"All monitored paths";
+  std::vector<const TreeItem*> pending{scope};
+  std::unordered_map<const TreeItem*, std::size_t> positions;
+  while (!pending.empty()) {
+    const auto* item = pending.back();
+    pending.pop_back();
+    ProcessPathStatistics row;
+    bool found = false;
+    for (const auto& link : item->GetDirectProcessWrites()) {
+      if (link.process_index != process_index)
+        continue;
+      found = true;
+      row.written_bytes += link.written_bytes;
+      row.rounded_written_bytes += link.rounded_written_bytes;
+      row.has_legacy_writes |= link.has_legacy_writes;
+    }
+    if (found && item != &root_folder_) {
+      // Trailing separators can produce nameless folder nodes. They describe
+      // the parent's path, so combine their direct writes into a single row.
+      const auto* named = item;
+      while (!*named->GetAlias() && named->GetParent())
+        named = named->GetParent();
+      const auto [position, inserted] = positions.emplace(named, snapshot.paths.size());
+      if (inserted) {
+        named->GetFullPath(&row.path);
+        snapshot.paths.push_back(std::move(row));
+      } else {
+        auto& aggregate = snapshot.paths[position->second];
+        aggregate.written_bytes += row.written_bytes;
+        aggregate.rounded_written_bytes += row.rounded_written_bytes;
+        aggregate.has_legacy_writes |= row.has_legacy_writes;
+      }
+    }
+    if (include_children)
+      for (std::size_t index = 0; index < item->GetChildrenCount(); ++index)
+        pending.push_back(item->GetChild(index));
   }
   return snapshot;
 }

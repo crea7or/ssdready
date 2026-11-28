@@ -23,6 +23,21 @@ struct ProcessStatisticsSnapshot {
   CString item_name;
   std::uint64_t written_bytes = 0;
   std::vector<ProcessStatistics> processes;
+  std::uint64_t history_generation = 0;
+};
+
+struct ProcessPathStatistics {
+  CString path;
+  std::uint64_t written_bytes = 0;
+  std::uint64_t rounded_written_bytes = 0;
+  bool has_legacy_writes = false;
+};
+
+struct ProcessPathsSnapshot {
+  CString process_name;
+  CString scope_name;
+  std::vector<ProcessPathStatistics> paths;
+  bool stale = false;
 };
 
 // Historical executable-name totals, independent of the transient PID cache.

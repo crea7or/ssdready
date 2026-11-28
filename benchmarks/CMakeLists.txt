@@ -138,7 +138,7 @@ add_test(NAME file_utilities COMMAND file_utilities_test)
 set_tests_properties(file_utilities PROPERTIES TIMEOUT 60)
 
 add_executable(ui_controls_test ui_controls_test.cpp ${APP_ROOT}/SsdReady.rc
-  ${APP_ROOT}/processes_dialog.cpp
+  ${APP_ROOT}/processes_dialog.cpp ${APP_ROOT}/process_paths_dialog.cpp
   ${APP_ROOT}/styled_button.cpp ${APP_ROOT}/dialog_base.cpp ${APP_ROOT}/resizable_dialog.cpp
   ${APP_ROOT}/hyperlink_ctrl.cpp ${APP_ROOT}/about_dialog.cpp ${APP_ROOT}/drive_size_combo_box.cpp
   ${APP_ROOT}/drive_list_ctrl.cpp ${APP_ROOT}/log_viewer_dialog.cpp ${APP_ROOT}/colored_list_box.cpp)

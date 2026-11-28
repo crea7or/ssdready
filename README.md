@@ -17,7 +17,10 @@ not describe the licensing of this open-source repository.
 - Monitor selected drives with the SsdSpy filesystem minifilter.
 - View written and read bytes, write operations, file counts, and monitoring time.
 - Compare actual write sizes with a per-operation 4 KiB rounded estimate.
-- Inspect write activity by process, file, or folder.
+- Inspect write activity by process, file, or folder. Double-click a process to
+  see the paths it wrote within the current scope, with actual and 4 KiB-rounded
+  byte totals. Double-click a path to select the item in Explorer.
+- Sort Processes and Written Paths by any column, in either direction.
 - Estimate daily writes and approximate SSD lifetime from the observed workload.
 - Display current and peak event-processing throughput for the current run.
 - Save monitoring history between runs using a compact, checksummed version 3
@@ -131,7 +134,18 @@ Windows drivers directory, and configures and starts the `SsdSpy` service.
 1. Use **Menu > Select Drives To Monitor** to select drives.
 2. Click **Start** and run your normal workload. Longer, representative sessions
    give more useful daily-write estimates.
-3. Open **Processes** to inspect writers. Use **Menu > Show App Log** to investigate monitoring errors.
+3. Open **Processes** to inspect writers. Double-click a process row to open a
+   resizable list of its written paths, actual bytes and 4 KiB-rounded bytes.
+   In both process and path lists, click a column header to sort and click it
+   again to reverse the order. Double-click a path to open its parent folder in
+   Explorer and select the item. Deleted or unavailable items report an error.
+   The list respects the current file/folder scope, including the "this item only" choice.
+   Process names combine executable instances; these are historical totals,
+   not separate PID sessions. Processes also sorts by numeric **Est. factor**;
+   unavailable factors stay at the bottom in either direction.
+4. Use **Menu > Show App Log** to investigate monitoring errors. Its resizable
+   list follows new messages while you are at the bottom and preserves your
+   position when you scroll back to older messages.
 
 Shadow copies and volumes without a resolved drive letter are excluded from
 drive selection. Monitoring data is stored locally in

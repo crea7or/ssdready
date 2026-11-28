@@ -1,7 +1,7 @@
 #pragma once
 
-#include "resizable_dialog.h"
 #include "process_list_ctrl.h"
+#include "resizable_dialog.h"
 #include "styled_button.h"
 
 // ProcessesDialog dialog
@@ -21,6 +21,7 @@ class ProcessesDialog : public ResizableDialog {
 
   TreeItem* tree_item_;
   BOOL all_;
+  std::uint64_t history_generation_ = 0;
 
   StyledButton ok_;
 
@@ -32,4 +33,6 @@ class ProcessesDialog : public ResizableDialog {
   void RecalculateLayout() override;
 
   ProcessListCtrl list_;
+  afx_msg void OnProcessDoubleClick(NMHDR* header, LRESULT* result);
+  virtual void OpenProcessPaths(ProcessPathsSnapshot snapshot);
 };

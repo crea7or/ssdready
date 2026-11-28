@@ -128,6 +128,10 @@ class MiniSpyManager {
 
   std::vector<ProcessStatistics> GetProcessStatistics();
   ProcessStatisticsSnapshot GetProcessStatistics(TreeItem* item, bool include_children);
+  ProcessPathsSnapshot GetProcessPaths(std::size_t process_index,
+                                       const TreeItem* scope,
+                                       bool include_children,
+                                       std::uint64_t history_generation);
 
   void MaintainProcessNameCache() {
     process_name_resolver_.Maintain();
@@ -183,6 +187,7 @@ class MiniSpyManager {
   std::chrono::steady_clock::time_point last_driver_warning_{};
   std::uint64_t driver_warning_records_ = 0;
   ProcessStatisticsStore process_statistics_;
+  std::uint64_t history_generation_ = 1;
   std::atomic<DriveInfoList*> new_volumes_ptr_{nullptr};
   DriveInfoListPtr volumes_ptr_;
   std::mutex queue_mutex_;

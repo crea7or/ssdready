@@ -131,9 +131,39 @@ void TestManagerAndUi() {
   list.InsertColumn(3, L"Est. factor", LVCFMT_RIGHT, 100);
   list.SetProcesses({{CString(L"Small.exe"), 1, 0, 4096}, {CString(L"Large.exe"), 100000, 1, 4096, true}});
   Check(list.GetItemText(0, 0) == L"Large.exe" && list.GetItemText(1, 0) == L"Small.exe", "Sort and display independent UI rows");
+  Check(list.GetProcessAt(0)->process_index == 1 && !list.GetProcessAt(-1), "Native sorted rows retain their actual process IDs");
   Check(!list.GetItemText(0, 1).IsEmpty(), "Formatted write total");
-  Check(list.GetItemText(0, 2).Find(L">= ") == 0 && list.GetItemText(0, 3) == L"N/A" &&
-            list.GetItemText(1, 3) == L"4096.00x", "Partial history cannot appear as a complete amplification estimate");
+  Check(list.GetItemText(0, 2).Find(L">= ") == 0 && list.GetItemText(0, 3) == L"N/A" && list.GetItemText(1, 3) == L"4096.00x",
+        "Partial history cannot appear as a complete amplification estimate");
+  list.SetProcesses({{CString(L"Alpha.exe"), 100, 0, 1000},
+                     {CString(L"beta.exe"), 10, 1, 2000},
+                     {CString(L"Huge.exe"), 1ULL << 40, 2, 1ULL << 40},
+                     {CString(L"Legacy.exe"), 9, 3, 1ULL << 50, true},
+                     {CString(L"Zero.exe"), 0, 4, 0}});
+  auto click = [&](int index) {
+    NMHEADER header{};
+    header.hdr.hwndFrom = list.GetHeaderCtrl()->GetSafeHwnd();
+    header.hdr.code = HDN_ITEMCLICKW;
+    header.iItem = index;
+    list.SendMessage(WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&header));
+  };
+  click(0);
+  Check(list.GetItemText(0, 0) == L"Alpha.exe", "Name header sorts case-insensitively ascending");
+  click(0);
+  Check(list.GetItemText(0, 0) == L"Zero.exe", "Name header toggles descending");
+  click(1);
+  Check(list.GetItemText(0, 0) == L"Huge.exe", "Written column sorts full 64-bit numeric values");
+  click(1);
+  Check(list.GetItemText(0, 0) == L"Zero.exe", "Written column toggles ascending");
+  click(2);
+  Check(list.GetItemText(0, 0) == L"Legacy.exe", "Rounded column sorts measured byte values, not formatted text");
+  click(2);
+  Check(list.GetItemText(0, 0) == L"Zero.exe", "Rounded column toggles ascending");
+  click(3);
+  Check(list.GetItemText(0, 0) == L"beta.exe" && list.GetItemText(3, 3) == L"N/A", "Factor sorts numerically, with N/A last");
+  click(3);
+  Check(list.GetItemText(0, 0) == L"Huge.exe" && list.GetProcessAt(0)->process_index == 2 && list.GetItemText(3, 3) == L"N/A",
+        "Factor toggles ascending while preserving row identity and N/A placement");
   list.SetProcesses(all.processes);
   const auto displayed_name = list.GetItemText(0, 0);
   manager.ClearData(FALSE);
@@ -144,6 +174,59 @@ void TestManagerAndUi() {
   Check(list.GetItemCount() == 0, "Replacing UI snapshot removes old rows");
   list.DestroyWindow();
   parent.DestroyWindow();
+}
+
+void TestProcessPaths() {
+  ssdready_benchmark::Options options;
+  options.items = 1;
+  options.unique_paths = 1;
+  ssdready_benchmark::Workload workload(options);
+  auto& manager = workload.manager();
+  manager.ClearData(FALSE);
+  auto lock = manager.LockData();
+  // Populate the historical store with production events, then add deterministic
+  // per-node attribution for exact scope and rounding checks.
+  Check(workload.Retrieve() == 1 && workload.Process() == 1, "Seed real process identity");
+  auto processes = manager.GetProcessStatistics();
+  Check(!processes.empty(), "Seeded process exists");
+  const auto id = processes.front().process_index;
+  auto* folder = manager.GetTreeItemFromPath(CString(L"Z:\\scope"));
+  auto* file = manager.GetTreeItemFromPath(CString(L"Z:\\scope\\one.dat"));
+  auto* nested = manager.GetTreeItemFromPath(CString(L"Z:\\scope\\nested\\two.dat"));
+  auto* outside = manager.GetTreeItemFromPath(CString(L"Z:\\outside.dat"));
+  folder->AddWrite(3, id);
+  manager.GetTreeItemFromPath(CString(L"Z:\\scope\\"))->AddWrite(4, id);
+  file->AddWrite(1, id);
+  file->AddWrite(1, id);
+  nested->AddWrite(5000, id);
+  outside->AddWrite(9, id);
+  const auto generation = manager.GetProcessStatistics(folder, true).history_generation;
+  auto direct = manager.GetProcessPaths(id, folder, false, generation);
+  Check(!direct.stale && direct.paths.size() == 1 && direct.paths[0].written_bytes == 3,
+        "Direct scope includes only writes directly to the folder");
+  auto recursive = manager.GetProcessPaths(id, folder, true, generation);
+  Check(recursive.paths.size() == 3, "Recursive scope excludes outside paths and does not duplicate ancestor totals");
+  bool found_file = false;
+  bool found_folder = false;
+  for (const auto& row : recursive.paths) {
+    if (row.path == L"Z:\\scope\\") {
+      found_folder = true;
+      Check(row.written_bytes == 7 && row.rounded_written_bytes == 8192,
+            "Nameless trailing-folder aliases merge without losing direct writes");
+    }
+    if (row.path == L"Z:\\scope\\one.dat") {
+      found_file = true;
+      Check(row.written_bytes == 2 && row.rounded_written_bytes == 8192, "Each write is rounded separately, per selected process");
+    }
+  }
+  Check(found_file && found_folder, "Full filenames and directory paths reconstructed");
+  Check(manager.GetProcessPaths(id, file, true, generation).paths.size() == 1, "File scope remains a single path");
+  auto global = manager.GetProcessPaths(id, nullptr, false, generation);
+  Check(global.paths.size() >= 5, "Global dialog covers all paths even when include_children is false");
+  Check(manager.GetProcessPaths(999999, folder, true, generation).stale, "Invalid process slot is rejected");
+  manager.ClearData(FALSE);
+  Check(manager.GetProcessPaths(id, folder, true, generation).stale, "Cleared scope is rejected before dereferencing stale pointers");
+  Check(recursive.paths.size() == 3 && found_file, "Owned path rows survive model reset");
 }
 
 void TestSavedFile(const wchar_t* path) {
@@ -175,6 +258,7 @@ int wmain(int argc, wchar_t** argv) {
     } else {
       TestStore();
       TestManagerAndUi();
+      TestProcessPaths();
       std::cout << "Process statistics, persistence, production attribution, and UI snapshots passed.\n";
     }
     return 0;

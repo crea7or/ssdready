@@ -103,6 +103,9 @@
     <ClCompile Include="options_dialog.cpp">
       <Filter>Dialogs</Filter>
     </ClCompile>
+    <ClCompile Include="process_paths_dialog.cpp">
+      <Filter>Dialogs</Filter>
+    </ClCompile>
     <ClCompile Include="processes_dialog.cpp">
       <Filter>Dialogs</Filter>
     </ClCompile>
@@ -233,6 +236,9 @@
       <Filter>Dialogs</Filter>
     </ClInclude>
     <ClInclude Include="options_dialog.h">
+      <Filter>Dialogs</Filter>
+    </ClInclude>
+    <ClInclude Include="process_paths_dialog.h">
       <Filter>Dialogs</Filter>
     </ClInclude>
     <ClInclude Include="processes_dialog.h">
