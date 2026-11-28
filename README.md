@@ -175,6 +175,93 @@ To remove the driver, close SsdReady and run from an elevated PowerShell:
 & .\x64\Release\driver_installer.exe uninstall
 ```
 
+## NTFS system files and special names
+
+SsdReady can show NTFS metadata activity alongside application files. Paths
+below start at the monitored volume's root: `\$Mft` means `C:\$Mft` on `C:`.
+The table covers Microsoft's documented reserved names, additional documented
+metadata paths, and the internal conversion name discussed below. Optional
+entries depend on the Windows version and enabled features; this is not a
+fixed list of files that must exist on every volume.
+
+Core and reserved names are described in Microsoft's
+[NTFS reserved file names](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/b04c3bd0-79dc-4e58-b8ed-74f19fc2ea0a).
+The root directory and record layout are covered by the
+[Master File Table documentation](https://learn.microsoft.com/en-us/windows/win32/devnotes/master-file-table).
+The nested repair and TxF paths are listed in Microsoft's
+[system files and streams reference](https://learn.microsoft.com/en-us/windows/win32/fileio/defragmenting-files#files-streams-and-stream-types-supported-for-defragmentation).
+
+| Path or name | Kind | Description |
+| --- | --- | --- |
+| `\$Mft` | Metadata | File and directory records, attributes, and data-location mappings. |
+| `\$MftMirr` | Metadata | Recovery copy of the first MFT records. |
+| `\$LogFile` | Metadata | Journal for recovering filesystem metadata consistency. |
+| `\$Volume` | Metadata | Volume label, NTFS version, and status flags. |
+| `\$AttrDef` | Metadata | Definitions of supported attribute types. |
+| `\` (also represented as `.`) | Directory | The volume's root directory. |
+| `\$Bitmap` | Metadata | Tracks allocated and free volume clusters. |
+| `\$Boot` | Metadata | Volume boot information and bootstrap data. |
+| `\$BadClus` | Metadata | Records clusters marked unusable. |
+| `\$Secure` | Metadata | Shared file and directory security descriptors. |
+| `\$UpCase` | Metadata | Uppercase mapping for filename comparisons. |
+| `\$Extend` | Directory | Holds additional NTFS metadata. |
+| `\$Extend\$ObjId` | Optional metadata | Index of assigned object identifiers. |
+| `\$Extend\$Quota` | Optional metadata | Disk quota accounting and limits. |
+| `\$Extend\$Reparse` | Optional metadata | Index of reparse points. |
+| `\$Extend\$UsnJrnl` | Optional metadata | USN journal recording file and directory changes; see [change journals](https://learn.microsoft.com/en-us/windows/win32/fileio/change-journals). |
+| `\$Extend\$Config` | Reserved | Internal repair activity. |
+| `\$Extend\$Delete` | Reserved | Internal deletion-related name. |
+| `\$Extend\$Repair` | Reserved | Repair-related name. |
+| `\$Extend\$Repair.log` | Reserved | Repair log name. |
+| `\$Extend\$RmMetadata` | Optional directory | Transactional NTFS resource-manager metadata. |
+| `\$Extend\$Tops` | Reserved | Transactional old-page data name. |
+| `\$Extend\$Txf` | Reserved | Transactional NTFS name. |
+| `\$Extend\$TxfLog` | Reserved | Transactional NTFS log name. |
+| `\$Extend\$RmMetadata\$Repair` | Optional metadata | Repair data within resource-manager metadata. |
+| `\$Extend\$RmMetadata\$Txf` | Optional directory | Transactional NTFS working metadata. |
+| `\$Extend\$RmMetadata\$TxfLog` | Optional directory | Transactional NTFS logging files. |
+| `\$Extend\$RmMetadata\$TxfLog\$Tops` | Optional metadata | Stores overwritten data needed by active transactions. |
+| `\$Extend\$RmMetadata\$TxfLog\$TxfLog.blf` | Optional metadata | Base log file for transactional NTFS. |
+| `$ConvertToNonresident` | Internal placeholder | File-object name used while NTFS moves resident data out of an MFT record into separately allocated clusters; it is not an ordinary directory entry. |
+
+`$ConvertToNonresident` is explained in this
+[NTFS developer discussion](https://community.osr.com/t/converttononresident/49039).
+Different files can produce activity under that same name, so the displayed
+path does not identify one underlying user file. Explorer generally cannot
+select it. Its recorded bytes are not automatically additional metadata
+overhead; the name alone does not establish the purpose of every write.
+
+NTFS also uses **streams and attributes within files**. A colon suffix such as
+`:$J:$DATA` identifies a stream, not another child file. Microsoft's
+[NTFS stream names](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/6b5e7e75-c2ad-4769-ad96-37077ee69702),
+[attribute definitions](https://learn.microsoft.com/en-us/windows/win32/devnotes/attribute-record-header),
+and [system stream examples](https://learn.microsoft.com/en-us/windows/win32/fileio/defragmenting-files#files-streams-and-stream-types-supported-for-defragmentation)
+describe the following names:
+
+| Stream or attribute example | Description |
+| --- | --- |
+| `\$Mft::$DATA` | MFT record contents. |
+| `\$Mft::$BITMAP` | Bitmap of MFT records currently in use. |
+| `\$BadClus:$Bad:$DATA` | Named data stream describing bad clusters. |
+| `\$Secure:$SDS:$DATA` | Security-descriptor data stream. |
+| `\$Secure:$SDH:$INDEX_ALLOCATION`, `\$Secure:$SII:$INDEX_ALLOCATION` | Security-descriptor indexes. |
+| `\$Extend:$I30:$INDEX_ALLOCATION` | Directory-entry index; `$I30` also appears on ordinary directories. |
+| `\$Extend\$ObjId:$O:$INDEX_ALLOCATION` | Object-identifier index. |
+| `\$Extend\$Quota:$Q:$INDEX_ALLOCATION`, `\$Extend\$Quota:$O:$INDEX_ALLOCATION` | Quota indexes. |
+| `\$Extend\$Reparse:$R:$INDEX_ALLOCATION` | Reparse-point index. |
+| `\$Extend\$UsnJrnl:$J:$DATA`, `\$Extend\$UsnJrnl:$Max:$DATA` | Change-journal data and control streams. |
+| `\$Extend\$RmMetadata\$Repair:$Config:$DATA` | Repair configuration stream. |
+| `\$Extend\$RmMetadata\$Txf:$TXF_DATA:$LOGGED_UTILITY_STREAM` | Logged transactional NTFS metadata. |
+| `\$Extend\$RmMetadata\$TxfLog\$Tops:$T:$DATA` | Transactional old-page data stream. |
+| `::$ATTRIBUTE_LIST` | Locates attributes stored in additional MFT records. |
+| `:$I30:$INDEX_ROOT`, `:$I30:$INDEX_ALLOCATION`, `:$I30:$BITMAP` | Directory index root, external storage, and allocation bitmap. |
+| `::$REPARSE_POINT`, `::$EA`, `::$LOGGED_UTILITY_STREAM` | Reparse data, extended attributes, and logged utility data. |
+
+Not every metadata update reaches the minifilter as a separately named write,
+so this reference is not a promise that every entry will appear in SsdReady.
+A leading `$` alone does not prove that an arbitrary file is NTFS metadata:
+applications can also create names beginning with `$`.
+
 ## Window layout
 
 The main window, Processes, Written Paths, and App Log remember their normal
