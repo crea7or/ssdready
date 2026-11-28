@@ -24,10 +24,10 @@ void ProcessListCtrl::SetProcesses(std::vector<ProcessStatistics> processes) {
     if (row.statistics.written_bytes && !row.statistics.has_legacy_writes) {
       const double ratio = static_cast<double>(row.statistics.rounded_written_bytes) / row.statistics.written_bytes;
       row.factor.Format(L"%.2fx", ratio);
-      if (ratio > 3)
-        row.factor_color = RGB(220, 48, 48);
-      else if (ratio > 2)
-        row.factor_color = RGB(215, 116, 0);
+      if (ratio > 5)
+        row.factor_color = RGB(255, 128, 128);
+      else if (ratio >= 2)
+        row.factor_color = RGB(255, 220, 80);
     } else
       row.factor = L"N/A";
     rows_.push_back(std::move(row));

@@ -15,6 +15,11 @@ class StyledButton : public CButton {
   StyledButton();
   ~StyledButton() override;
   void SetIcon(int resource_id);
+  void SetBackgroundColor(COLORREF color) {
+    color_bg_ = color;
+    if (GetSafeHwnd())
+      Invalidate(FALSE);
+  }
   void DrawItem(LPDRAWITEMSTRUCT item) override;
 
 

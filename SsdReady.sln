@@ -1,11 +1,9 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio 15
-VisualStudioVersion = 15.0.28307.168
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37710.0 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SsdReady", "SsdReady.vcxproj", "{A51CA214-391E-4A33-A86B-8CA1B9AD0933}"
-EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DriverInstaller", "DriverInstaller\DriverInstaller.vcxproj", "{77BD9D20-AB8F-4F9A-BEA8-6CBACB81B5E8}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -17,10 +15,6 @@ Global
 		{A51CA214-391E-4A33-A86B-8CA1B9AD0933}.Debug|x64.Build.0 = Debug|x64
 		{A51CA214-391E-4A33-A86B-8CA1B9AD0933}.Release|x64.ActiveCfg = Release|x64
 		{A51CA214-391E-4A33-A86B-8CA1B9AD0933}.Release|x64.Build.0 = Release|x64
-		{77BD9D20-AB8F-4F9A-BEA8-6CBACB81B5E8}.Debug|x64.ActiveCfg = Debug|x64
-		{77BD9D20-AB8F-4F9A-BEA8-6CBACB81B5E8}.Debug|x64.Build.0 = Debug|x64
-		{77BD9D20-AB8F-4F9A-BEA8-6CBACB81B5E8}.Release|x64.ActiveCfg = Release|x64
-		{77BD9D20-AB8F-4F9A-BEA8-6CBACB81B5E8}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

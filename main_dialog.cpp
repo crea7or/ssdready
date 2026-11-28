@@ -73,6 +73,9 @@ BOOL MainDialog::OnInitDialog() {
   tree_ctrl_.SetTextColor(COLORREF(RGB(0xFF, 0xFF, 0xF0)));
   tree_ctrl_.SetLineColor(COLORREF(RGB(0x3d, 0x3d, 0x40)));
 
+  for (auto* button : {&start_stop_, &estimate_, &processes_, &options_, &buy_, &menu_})
+    button->SetBackgroundColor(Core()->GetWindowBk());
+
   start_stop_.SetIcon(IDI_ICON_START);
   estimate_.SetIcon(IDI_ICON_MEASURE);
   buy_.SetIcon(IDI_ICON_HELP);
