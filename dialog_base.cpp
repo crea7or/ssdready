@@ -4,7 +4,13 @@
 // clang-format on
 #include "dialog_base.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <sstream>
+
 #include "about_dialog.h"
+#include "settings_registry.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -12,7 +18,7 @@
 static char THIS_FILE[] = __FILE__;
 #endif
 
-DialogBase::DialogBase(UINT dlg_id, CWnd* parent) : CDialog(dlg_id, parent) {
+DialogBase::DialogBase(UINT dlg_id, CWnd* parent) : CDialog(dlg_id, parent), dialog_id_(dlg_id) {
   main_window_ = FALSE;
   hidden_window_ = FALSE;
   system_tray_ = FALSE;
@@ -30,6 +36,92 @@ ON_WM_INITMENUPOPUP()
 ON_WM_ERASEBKGND()
 ON_WM_CTLCOLOR()
 END_MESSAGE_MAP()
+
+LRESULT DialogBase::WindowProc(UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_DESTROY || (message == WM_ENDSESSION && wparam))
+    SaveWindowPlacement();
+
+  const LRESULT result = CDialog::WindowProc(message, wparam, lparam);
+  if (message == WM_INITDIALOG && GetSafeHwnd()) {
+    // Restore only after the most-derived OnInitDialog has initialized its
+    // controls, layout baseline and minimum size. Never change visibility.
+    GetWindowRect(normal_window_rect_);
+    default_window_size_ = normal_window_rect_.Size();
+    placement_initialized_ = true;
+    LoadWindowPlacement();
+  } else if (message == WM_WINDOWPOSCHANGED && placement_initialized_ && !IsIconic() && !IsZoomed()) {
+    // These are screen coordinates. Keep the restored bounds when minimized
+    // or maximized, without mixing WINDOWPLACEMENT's workspace coordinates.
+    GetWindowRect(normal_window_rect_);
+  } else if (message == WM_DISPLAYCHANGE || (message == WM_SETTINGCHANGE && wparam == SPI_SETWORKAREA)) {
+    KeepWindowOnScreen();
+  }
+  if (message == WM_NCDESTROY)
+    placement_initialized_ = false;
+  return result;
+}
+
+CRect DialogBase::FitWindowToWorkArea(CRect window, const CRect& work_area, CSize minimum, bool resizable) {
+  using Wide = std::int64_t;
+  const Wide available_width = static_cast<Wide>(work_area.right) - work_area.left;
+  const Wide available_height = static_cast<Wide>(work_area.bottom) - work_area.top;
+  if (available_width <= 0 || available_height <= 0)
+    return window;
+  const auto min_width = std::clamp<Wide>(minimum.cx, 1, available_width);
+  const auto min_height = std::clamp<Wide>(minimum.cy, 1, available_height);
+  const auto width = resizable ? std::clamp<Wide>(static_cast<Wide>(window.right) - window.left, min_width, available_width) : min_width;
+  const auto height =
+      resizable ? std::clamp<Wide>(static_cast<Wide>(window.bottom) - window.top, min_height, available_height) : min_height;
+  const auto left = std::clamp<Wide>(window.left, work_area.left, static_cast<Wide>(work_area.right) - width);
+  const auto top = std::clamp<Wide>(window.top, work_area.top, static_cast<Wide>(work_area.bottom) - height);
+  return CRect(static_cast<LONG>(left), static_cast<LONG>(top), static_cast<LONG>(left + width), static_cast<LONG>(top + height));
+}
+
+void DialogBase::LoadWindowPlacement() {
+  if (Registry()) {
+    const auto section = Registry()->OpenSection(L"Window Placement");
+    CString name;
+    name.Format(L"Dialog%u", dialog_id_);
+    const CString saved = section.GetString(name);
+    std::wistringstream input(saved.GetString());
+    CRect rectangle;
+    if ((input >> rectangle.left >> rectangle.top >> rectangle.right >> rectangle.bottom) && (input >> std::ws).eof() &&
+        static_cast<std::int64_t>(rectangle.right) > rectangle.left && static_cast<std::int64_t>(rectangle.bottom) > rectangle.top &&
+        static_cast<std::int64_t>(rectangle.right) - rectangle.left <= (std::numeric_limits<int>::max)() &&
+        static_cast<std::int64_t>(rectangle.bottom) - rectangle.top <= (std::numeric_limits<int>::max)())
+      normal_window_rect_ = rectangle;
+  }
+  KeepWindowOnScreen();
+}
+
+void DialogBase::SaveWindowPlacement() {
+  if (!placement_initialized_ || !Registry())
+    return;
+  const auto section = Registry()->OpenSection(L"Window Placement", true);
+  CString name, saved;
+  name.Format(L"Dialog%u", dialog_id_);
+  saved.Format(
+      L"%ld %ld %ld %ld", normal_window_rect_.left, normal_window_rect_.top, normal_window_rect_.right, normal_window_rect_.bottom);
+  if (!section.WriteString(name, saved))
+    AppLog::Get().Add(L"Could not save window placement for dialog {}.", dialog_id_);
+}
+
+void DialogBase::KeepWindowOnScreen() {
+  if (!placement_initialized_)
+    return;
+  MONITORINFO monitor{sizeof(monitor)};
+  if (!GetMonitorInfo(MonitorFromRect(normal_window_rect_, MONITOR_DEFAULTTONEAREST), &monitor))
+    return;
+  const CSize minimum = allow_resize_ ? CSize(min_width_, min_height_) : default_window_size_;
+  normal_window_rect_ = FitWindowToWorkArea(normal_window_rect_, monitor.rcWork, minimum, allow_resize_ != FALSE);
+  if (!IsIconic() && !IsZoomed())
+    SetWindowPos(nullptr,
+                 normal_window_rect_.left,
+                 normal_window_rect_.top,
+                 normal_window_rect_.Width(),
+                 normal_window_rect_.Height(),
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+}
 
 BOOL DialogBase::OnEraseBkgnd(CDC* dc) {
   // get clipping rectangle
@@ -204,6 +296,8 @@ void DialogBase::OnSysCommand(UINT id, LPARAM parameter) {
     if (id == SC_MINIMIZE) {
       MinimizeWindow();
     }
+    if ((id & 0xFFF0) == SC_RESTORE)
+      KeepWindowOnScreen();
   }
 }
 
@@ -224,6 +318,11 @@ void DialogBase::OnGetMinMaxInfo(MINMAXINFO* info) {
   } else {
     info->ptMinTrackSize.y = min_height_;
     info->ptMinTrackSize.x = min_width_;
+    MONITORINFO monitor{sizeof(monitor)};
+    if (GetMonitorInfo(MonitorFromWindow(GetSafeHwnd(), MONITOR_DEFAULTTONEAREST), &monitor)) {
+      info->ptMinTrackSize.x = (std::min)(info->ptMinTrackSize.x, monitor.rcWork.right - monitor.rcWork.left);
+      info->ptMinTrackSize.y = (std::min)(info->ptMinTrackSize.y, monitor.rcWork.bottom - monitor.rcWork.top);
+    }
   }
 }
 
@@ -284,11 +383,11 @@ void DialogBase::RestoreWindow() {
   if (hidden_window_) {
     ShowWindow(SW_SHOW);
     ShowWindow(SW_RESTORE);
-    SendMessage(DM_REPOSITION);
   } else {
     SetAlwaysOnTop(TRUE);
     SetAlwaysOnTop(FALSE);
   }
+  KeepWindowOnScreen();
   hidden_window_ = FALSE;
 }
 

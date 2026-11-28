@@ -27,6 +27,8 @@ class DialogBase : public CDialog {
   CRect main_window_rect_;
   int min_width_ = 0;
   int min_height_ = 0;
+  LRESULT WindowProc(UINT message, WPARAM wparam, LPARAM lparam) override;
+  static CRect FitWindowToWorkArea(CRect window, const CRect& work_area, CSize minimum, bool resizable);
   BOOL OnInitDialog() override;
   afx_msg LRESULT TrayIconNotify(WPARAM, LPARAM message);
   afx_msg void OnSysCommand(UINT id, LPARAM parameter);
@@ -36,4 +38,14 @@ class DialogBase : public CDialog {
   afx_msg BOOL OnEraseBkgnd(CDC* dc);
   afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* window, UINT type);
   DECLARE_MESSAGE_MAP()
+
+ private:
+
+  void LoadWindowPlacement();
+  void SaveWindowPlacement();
+  void KeepWindowOnScreen();
+  UINT dialog_id_;
+  bool placement_initialized_ = false;
+  CRect normal_window_rect_;
+  CSize default_window_size_;
 };

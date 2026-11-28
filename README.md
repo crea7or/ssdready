@@ -21,6 +21,8 @@ not describe the licensing of this open-source repository.
   see the paths it wrote within the current scope, with actual and 4 KiB-rounded
   byte totals. Double-click a path to select the item in Explorer.
 - Sort Processes and Written Paths by any column, in either direction.
+- Resize the main, Processes, Written Paths, and App Log windows. Remember window
+  positions and sizes between runs, with recovery for changed display layouts.
 - Estimate daily writes and approximate SSD lifetime from the observed workload.
 - Display current and peak event-processing throughput for the current run.
 - Save monitoring history between runs using a compact, checksummed version 3
@@ -172,6 +174,27 @@ To remove the driver, close SsdReady and run from an elevated PowerShell:
 ```powershell
 & .\x64\Release\driver_installer.exe uninstall
 ```
+
+## Window layout
+
+The main window, Processes, Written Paths, and App Log remember their normal
+size and position when closed and restore them the next time they open,
+including after restarting SsdReady. All windows of the same dialog type share
+one saved placement; Processes and Written Paths have separate placements.
+The fixed-size Options, drive-selection, and About dialogs remember their
+positions while keeping their template sizes.
+
+Saved windows are fitted to the nearest available monitor's usable area,
+excluding the taskbar. If a monitor is removed or the resolution is reduced,
+the window is moved and, when necessary, shrunk so it remains on screen. The
+application also rechecks open windows when the display layout or work area
+changes, and when restoring a minimized window. Resizable windows keep their
+minimum usable size whenever the display has enough room.
+
+Closing a minimized or maximized window saves its last normal bounds, rather
+than the minimized icon or maximized screen size. Placement restoration does
+not change the **Start minimized** preference. Placements are stored in the
+`Window Placement` section of the application's registry settings.
 
 ## Daily write report
 

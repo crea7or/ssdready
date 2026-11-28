@@ -6,6 +6,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "benchmark_workload.h"
 #include "buffered_device_context.h"
@@ -19,6 +20,7 @@
 #include "process_paths_dialog.h"
 #include "processes_dialog.h"
 #include "resizable_dialog.h"
+#include "settings_registry.h"
 #include "styled_button.h"
 #include "ui_statistics.h"
 
@@ -60,6 +62,141 @@ class LayoutDialog : public ResizableDialog {
     MoveSizeControl(IDOK, dx, dy, 0, 0);
   }
 };
+
+class PlacementGeometry : public DialogBase {
+ public:
+
+  using DialogBase::FitWindowToWorkArea;
+};
+
+class PlacementRegistry {
+ public:
+
+  PlacementRegistry()
+      : path_(std::format(L"Software\\SsdReadyWindowTest-{}-{}", GetCurrentProcessId(), GetTickCount64()).c_str()),
+        registry_(HKEY_CURRENT_USER, path_),
+        previous_(std::exchange(g_settings_registry, &registry_)) {
+  }
+
+  ~PlacementRegistry() {
+    g_settings_registry = previous_;
+    RegDeleteTreeW(HKEY_CURRENT_USER, path_);
+  }
+
+ private:
+
+  CString path_;
+  SettingsRegistry registry_;
+  SettingsRegistry* previous_;
+};
+
+void TestWindowPlacement(CWnd& parent) {
+  const auto fit = &PlacementGeometry::FitWindowToWorkArea;
+  const CRect work(0, 40, 1280, 720);
+  const CSize minimum(400, 300);
+  Check(fit(CRect(10, 50, 610, 450), work, minimum, true) == CRect(10, 50, 610, 450), "Valid placement is unchanged");
+  Check(fit(CRect(3000, 1500, 3600, 1900), work, minimum, true) == CRect(680, 320, 1280, 720),
+        "Removed monitor moves the whole window into the work area");
+  Check(fit(CRect(-100, -100, 1900, 1100), work, minimum, true) == work, "Lower resolution shrinks oversized windows");
+  Check(fit(CRect(0, 0, 10, 10), work, minimum, true) == CRect(0, 40, 400, 340), "Current minimum size overrides an old small size");
+  Check(fit(CRect(-1800, 80, -1200, 480), CRect(-1920, 40, 0, 1040), minimum, true) == CRect(-1800, 80, -1200, 480),
+        "Negative screen coordinates on a secondary monitor remain valid");
+  Check(fit(CRect(0, 0, 1000, 900), work, minimum, false) == CRect(0, 40, 400, 340), "Fixed dialogs keep their template size");
+  Check(fit(CRect(0, 0, 1000, 900), CRect(0, 0, 320, 200), minimum, true) == CRect(0, 0, 320, 200),
+        "Even a display smaller than the template keeps the title and window reachable");
+  Check(fit(CRect(LONG_MIN, LONG_MIN, LONG_MAX, LONG_MAX), work, minimum, true) == work,
+        "Extreme saved coordinates do not overflow geometry calculations");
+
+  PlacementRegistry isolated;
+  CRect original, initial_list, saved;
+  ProcessesDialog first(nullptr, TRUE, &parent);
+  Check(first.Create(IDD_DIALOG_PROCESSES, &parent), "Create first process window for persistence");
+  first.GetWindowRect(original);
+  first.GetDlgItem(IDC_LIST_PROCESS)->GetWindowRect(initial_list);
+  MONITORINFO monitor{sizeof(monitor)};
+  Check(GetMonitorInfo(MonitorFromWindow(first.GetSafeHwnd(), MONITOR_DEFAULTTONEAREST), &monitor), "Read current monitor work area");
+  const CRect area(monitor.rcWork);
+  const int width = (std::min)(original.Width() + 120, area.Width());
+  const int height = (std::min)(original.Height() + 80, area.Height());
+  saved = fit(CRect(area.left + 25, area.top + 35, area.left + 25 + width, area.top + 35 + height), area, original.Size(), true);
+  Check(first.SetWindowPos(nullptr, saved.left, saved.top, saved.Width(), saved.Height(), SWP_NOZORDER | SWP_NOACTIVATE),
+        "Move and resize the first process window");
+  first.ShowWindow(SW_SHOWMAXIMIZED);
+  first.ShowWindow(SW_MINIMIZE);
+  first.DestroyWindow();
+
+  ProcessesDialog reopened(nullptr, TRUE, &parent);
+  Check(reopened.Create(IDD_DIALOG_PROCESSES, &parent), "Recreate process window using persisted settings");
+  CRect actual, restored_list;
+  reopened.GetWindowRect(actual);
+  Check(actual == saved && !reopened.IsIconic() && !reopened.IsZoomed(), "Minimize/maximize never overwrites the normal saved bounds");
+  reopened.GetDlgItem(IDC_LIST_PROCESS)->GetWindowRect(restored_list);
+  Check(restored_list.Width() - initial_list.Width() == saved.Width() - original.Width() &&
+            restored_list.Height() - initial_list.Height() == saved.Height() - original.Height(),
+        "Restored size lays out child controls after full dialog initialization");
+
+  const auto section = Registry()->OpenSection(L"Window Placement", true);
+  CString process_name;
+  process_name.Format(L"Dialog%u", IDD_DIALOG_PROCESSES);
+  CString path_name;
+  path_name.Format(L"Dialog%u", IDD_DIALOG_PROCESS_PATHS);
+  const CString process_saved = section.GetString(process_name);
+  ProcessPathsDialog paths(ProcessPathsSnapshot{}, &reopened);
+  Check(paths.Create(IDD_DIALOG_PROCESS_PATHS, &reopened), "Create independently sized path window");
+  paths.DestroyWindow();
+  Check(!section.GetString(path_name).IsEmpty() && section.GetString(process_name) == process_saved,
+        "Each dialog type has an independent registry placement");
+
+  reopened.SetWindowPos(nullptr, area.right + 5000, area.bottom + 5000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  reopened.SendMessage(WM_DISPLAYCHANGE, 32, MAKELPARAM(area.Width(), area.Height()));
+  reopened.GetWindowRect(actual);
+  CRect intersection;
+  MONITORINFO recovered{sizeof(recovered)};
+  Check(GetMonitorInfo(MonitorFromWindow(reopened.GetSafeHwnd(), MONITOR_DEFAULTTONEAREST), &recovered), "Find recovered display");
+  Check(intersection.IntersectRect(actual, &recovered.rcWork) && intersection == actual, "Display change recovers a live offscreen window");
+  reopened.SetWindowPos(nullptr, area.left - 5000, area.top - 5000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  reopened.SendMessage(WM_SETTINGCHANGE, SPI_SETWORKAREA);
+  reopened.GetWindowRect(actual);
+  Check(GetMonitorInfo(MonitorFromWindow(reopened.GetSafeHwnd(), MONITOR_DEFAULTTONEAREST), &recovered), "Find recovered display");
+  Check(intersection.IntersectRect(actual, &recovered.rcWork) && intersection == actual, "Work-area changes recover an offscreen window");
+  reopened.SetWindowPos(nullptr, area.right + 5000, area.bottom + 5000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  reopened.ShowWindow(SW_MINIMIZE);
+  reopened.SendMessage(WM_DISPLAYCHANGE, 32, MAKELPARAM(area.Width(), area.Height()));
+  reopened.SendMessage(WM_SYSCOMMAND, SC_RESTORE);
+  reopened.GetWindowRect(actual);
+  Check(GetMonitorInfo(MonitorFromWindow(reopened.GetSafeHwnd(), MONITOR_DEFAULTTONEAREST), &recovered), "Find unminimized display");
+  Check(!reopened.IsIconic() && intersection.IntersectRect(actual, &recovered.rcWork) && intersection == actual,
+        "A window minimized during a display change is reachable when restored");
+  reopened.DestroyWindow();
+
+  Check(section.WriteString(process_name, L"30000 20000 50000 40000"), "Seed oversized bounds from an absent monitor");
+  ProcessesDialog recovered_dialog(nullptr, TRUE, &parent);
+  Check(recovered_dialog.Create(IDD_DIALOG_PROCESSES, &parent), "Load placement after simulated monitor removal");
+  recovered_dialog.GetWindowRect(actual);
+  Check(GetMonitorInfo(MonitorFromWindow(recovered_dialog.GetSafeHwnd(), MONITOR_DEFAULTTONEAREST), &recovered), "Find restore monitor");
+  Check(intersection.IntersectRect(actual, &recovered.rcWork) && intersection == actual,
+        "Oversized persisted window fits an existing display");
+  recovered_dialog.DestroyWindow();
+
+  for (LPCWSTR invalid :
+       {L"garbage", L"2147483648 0 2147483649 400", L"-2147483648 0 2147483647 400", L"0 0 -1 400", L"0 0 500 400 trailing"}) {
+    Check(section.WriteString(process_name, invalid), "Seed invalid saved bounds");
+    ProcessesDialog fallback(nullptr, TRUE, &parent);
+    Check(fallback.Create(IDD_DIALOG_PROCESSES, &parent), "Invalid saved bounds do not prevent window creation");
+    fallback.GetWindowRect(actual);
+    Check(actual.Size() == original.Size(), "Malformed registry placement falls back to the template size");
+    fallback.DestroyWindow();
+  }
+
+  DialogBase hidden(IDD_SSDREADY_DIALOG, &parent);
+  Check(hidden.Create(IDD_SSDREADY_DIALOG, &parent) && !hidden.IsWindowVisible(),
+        "Placement restoration never shows a start-hidden window");
+  hidden.DestroyWindow();
+  DialogBase hidden_again(IDD_SSDREADY_DIALOG, &parent);
+  Check(hidden_again.Create(IDD_SSDREADY_DIALOG, &parent) && !hidden_again.IsWindowVisible(),
+        "Saved placement preserves start-hidden behavior");
+  hidden_again.DestroyWindow();
+}
 
 void TestTree(CWnd& parent) {
   MonitoringTreeCtrl tree;
@@ -452,6 +589,7 @@ int main() {
     TestProcessPaths(parent);
     TestProcessingRateControls(parent);
     TestLogViewer(parent);
+    TestWindowPlacement(parent);
     const auto lifetime = ui_statistics::LifetimeText(150ULL * 365 * 4096, 4096, 86400);
     Check(lifetime == L"150.00 years" && lifetime.Find(L"e+") == -1, "Long lifetime remains readable and uses aligned daily bytes");
     Check(ui_statistics::LifetimeText(1000, 0, 86400) == L"Calculating", "No division by zero in lifetime estimate");
