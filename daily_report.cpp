@@ -395,7 +395,8 @@ void DailyReporter::Tick() {
   if (ReportingEnabled()) {
     // Saved after the baseline is taken, the history is never behind it, so a
     // crash cannot roll the counters back below the baseline.
-    if (state_.Update(today, CollectTotals(), Core()->GetInterfaceSettings()->user_id_) != DailyReportState::UpdateResult::kUnchanged)
+    if (state_.day() != today &&
+        state_.Update(today, CollectTotals(), Core()->GetInterfaceSettings()->user_id_) != DailyReportState::UpdateResult::kUnchanged)
       save_history = state_changed = true;
   } else if (!state_.IsEmpty()) {
     // Opting out discards the baseline and anything not yet delivered.

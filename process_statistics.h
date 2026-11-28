@@ -15,6 +15,8 @@ struct ProcessStatistics {
   CString name;
   std::uint64_t written_bytes = 0;
   std::size_t process_index = 0;
+  std::uint64_t rounded_written_bytes = 0;
+  bool has_legacy_writes = false;
 };
 
 struct ProcessStatisticsSnapshot {

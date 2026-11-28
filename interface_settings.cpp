@@ -13,9 +13,10 @@ BOOL InterfaceSettings::SaveSettings() {
   // Retain the original value names so installed settings remain compatible.
   bool saved = true;
   saved = section.WriteInt(L"m_intSelectedDiskSize", static_cast<DWORD>(selected_disk_size_)) && saved;
-  saved = section.WriteInt(L"m_boolCollectProcessesInformation", collect_process_information_.load(std::memory_order_relaxed)) && saved;
+  // Capture behavior is fixed; discard preferences written by older versions.
+  saved = section.DeleteValue(L"m_boolCollectProcessesInformation") && saved;
+  saved = section.DeleteValue(L"m_boolDoNotLogFiles") && saved;
   saved = section.WriteInt(L"m_boolAutostartSession", autostart_session_) && saved;
-  saved = section.WriteInt(L"m_boolDoNotLogFiles", do_not_log_files_.load(std::memory_order_relaxed)) && saved;
   saved = section.WriteInt(L"m_boolTrayIcon", tray_icon_) && saved;
   saved = section.WriteInt(L"m_boolStartMinimized", start_minimized_) && saved;
   saved = section.WriteInt(L"m_boolAutoExpandFolders", auto_expand_folders_) && saved;
@@ -41,9 +42,7 @@ BOOL InterfaceSettings::LoadSettings() {
   if (!section && GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
     return FALSE;
   selected_disk_size_ = static_cast<int>(section.GetInt(L"m_intSelectedDiskSize", static_cast<DWORD>(-1)));
-  collect_process_information_.store(section.GetInt(L"m_boolCollectProcessesInformation", TRUE) != 0, std::memory_order_relaxed);
   autostart_session_ = section.GetInt(L"m_boolAutostartSession", FALSE) != 0;
-  do_not_log_files_.store(section.GetInt(L"m_boolDoNotLogFiles", FALSE) != 0, std::memory_order_relaxed);
   tray_icon_ = section.GetInt(L"m_boolTrayIcon", FALSE) != 0;
   start_minimized_ = section.GetInt(L"m_boolStartMinimized", FALSE) != 0;
   auto_expand_folders_ = section.GetInt(L"m_boolAutoExpandFolders", FALSE) != 0;

@@ -251,7 +251,7 @@ the input:
 build\google-benchmark\Release\history_format_test.exe "C:\path\Monitored.Files" "C:\Sources\ssdready\build\history-format-measurement"
 ```
 
-The output directory receives separate version 1 and version 2 files. The tool
+The output directory receives separate version 1 and version 3 files. The tool
 uses the production codecs and verifies every loaded model. See
 [history format details](../docs/history-format.md) for the wire layout,
 compatibility and measurement limits.

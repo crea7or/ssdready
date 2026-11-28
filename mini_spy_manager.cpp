@@ -23,7 +23,7 @@ void LogFilterError(LPCWSTR operation, HRESULT result) {
 }
 }  // namespace
 
-MiniSpyManager::MiniSpyManager() : volumes_ptr_(GetVolumes()) {
+MiniSpyManager::MiniSpyManager() {
   root_folder_.SetTreeItem(TVI_ROOT);
   statistics_.last_time = static_cast<std::uint64_t>(time(nullptr));
 }
@@ -65,7 +65,7 @@ void MiniSpyManager::ClearData(BOOL clear_tree) {
 
 void MiniSpyManager::AddTotalWritten(std::uint64_t bytes) {
   statistics_.written_bytes += bytes;
-  statistics_.rounded_written_bytes += (bytes + 4095) & ~std::uint64_t(4095);
+  statistics_.rounded_written_bytes += RoundWriteTo4KiB(bytes);
 }
 
 void MiniSpyManager::UpdateMonitoringTime() {
@@ -91,13 +91,8 @@ void MiniSpyManager::SetLogStatus(bool enabled) {
   logging_enabled_.store(enabled, std::memory_order_relaxed);
   if (changed) {
     ResetProcessingRate();
-    if (enabled && Core()) {
-      const auto* settings = Core()->GetInterfaceSettings();
-      AppLog::Get().Add(L"Monitoring started. File details: {}; process attribution: {}.",
-                        settings->do_not_log_files_.load(std::memory_order_relaxed) ? L"disabled" : L"enabled",
-                        settings->collect_process_information_.load(std::memory_order_relaxed) ? L"enabled" : L"disabled");
-    } else if (enabled) {
-      AppLog::Get().Add(L"Monitoring started.");
+    if (enabled) {
+      AppLog::Get().Add(L"Monitoring started. Collecting per-process totals without file details.");
     } else {
       AppLog::Get().Add(L"Monitoring paused; already queued events will finish processing.");
     }
@@ -386,27 +381,14 @@ bool MiniSpyManager::ProcessNextLogRecord(bool wait_for_batch) {
   auto batch = GetNextBatchToProcess(wait_for_batch);
   if (!batch)
     return false;
-  const auto* settings = Core()->GetInterfaceSettings();
-  const bool log_files = !settings->do_not_log_files_.load(std::memory_order_relaxed);
-  const bool collect_processes = settings->collect_process_information_.load(std::memory_order_relaxed);
   // Amortize locking while allowing the UI to obtain snapshots between chunks.
   for (std::size_t begin = 0; begin < batch->size(); begin += kProcessingChunkSize) {
     auto lock = LockData();
     const auto end = (std::min)(begin + kProcessingChunkSize, batch->size());
     for (std::size_t index = begin; index < end; ++index) {
       const auto& item = (*batch)[index];
-      if (!log_files || !item.file_name.IsEmpty()) {
-        if (log_files) {
-          auto* tree_item = GetTreeItemFromPath(item.file_name);
-          if (collect_processes) {
-            const auto process_index = process_statistics_.AddWrite(item.process_name, item.written_bytes);
-            tree_item->AddWrite(item.written_bytes, process_index);
-          } else {
-            tree_item->AddWrite(item.written_bytes);
-          }
-        }
-        AddTotalWritten(item.written_bytes);
-      }
+      process_statistics_.AddWrite(item.process_name, item.written_bytes);
+      AddTotalWritten(item.written_bytes);
       ++statistics_.operations;
     }
   }
@@ -479,9 +461,6 @@ std::size_t MiniSpyManager::RetrieveLogRecordsBatch(void* buffer, DWORD bytes_re
   MaintainProcessNameCache();
   auto items = std::make_unique<EventBatch>();
   items->reserve(bytes_returned / (offsetof(LOG_RECORD, Name) + sizeof(wchar_t)));
-  const auto* settings = Core()->GetInterfaceSettings();
-  const bool collect_processes = settings->collect_process_information_.load(std::memory_order_relaxed);
-  const bool log_files = !settings->do_not_log_files_.load(std::memory_order_relaxed);
   const bool logging = GetLogStatus();
   std::uint64_t read_bytes = 0;
   std::size_t used = 0;
@@ -516,10 +495,7 @@ std::size_t MiniSpyManager::RetrieveLogRecordsBatch(void* buffer, DWORD bytes_re
     if (logging && data.CallbackMajorId == kWriteMajorFunction &&
         ((type & RECORD_TYPE_NONCACHED_WRITE) || !(data.IrpFlags & kInputOperation) || std::wmemchr(name, L'$', end - name))) {
       auto& item = items->emplace_back();
-      if (collect_processes)
-        ResolveProcessById(static_cast<DWORD>(data.ProcessId), item.process_name);
-      if (log_files)
-        VolumeToDriveName(name, item.file_name);
+      ResolveProcessById(static_cast<DWORD>(data.ProcessId), item.process_name);
       item.written_bytes = data.WriteDataLength;
       read_bytes += data.ReadDataLength;
     }
@@ -660,12 +636,18 @@ ProcessStatisticsSnapshot MiniSpyManager::GetProcessStatistics(TreeItem* item, b
   }
   ProcessStatisticsSnapshot snapshot;
   snapshot.item_name = item->GetAlias();
+  if (item == &root_folder_ && include_children) {
+    snapshot.written_bytes = statistics_.written_bytes;
+    snapshot.processes = process_statistics_.records();
+    return snapshot;
+  }
   snapshot.written_bytes = include_children ? item->GetWriteSizeTotal() : item->GetWriteSize();
   const auto links = item->GetProcessWrites(include_children);
   snapshot.processes.reserve(links.size());
   for (const auto& link : links) {
     const auto* process = process_statistics_.Get(link.process_index);
-    snapshot.processes.push_back({process ? process->name : CString(L"< unknown >"), link.written_bytes, link.process_index});
+    snapshot.processes.push_back({process ? process->name : CString(L"< unknown >"), link.written_bytes, link.process_index,
+                                  link.rounded_written_bytes, link.has_legacy_writes});
   }
   return snapshot;
 }
@@ -708,7 +690,6 @@ void MiniSpyManager::AttachTo(const CString& drives) {
   AppLog::Get().Add(L"Drive monitoring: {} selected volumes, {} attached, {} attachment failures.", selected, attached, failures);
   if (selected == 0)
     AppLog::Get().Add(L"No eligible drives match the selection. Shadow copies and volumes without a drive letter are excluded.");
-  UpdateVolumes(std::move(volumes));
 }
 
 BOOL MiniSpyManager::AttachDeviceToFilter(DriveInfo& drive) {

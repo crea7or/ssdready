@@ -34,11 +34,12 @@ std::size_t ProcessStatisticsStore::AddWrite(const CString& name, std::uint64_t 
   auto found = indexes_by_name_.find(key);
   if (found != indexes_by_name_.end()) {
     records_[found->second].written_bytes += written_bytes;
+    records_[found->second].rounded_written_bytes += RoundWriteTo4KiB(written_bytes);
     return found->second;
   }
 
   const auto index = records_.size();
-  records_.push_back({name, written_bytes, index});
+  records_.push_back({name, written_bytes, index, RoundWriteTo4KiB(written_bytes)});
   try {
     indexes_by_name_.emplace(std::wstring(key), index);
   } catch (...) {
@@ -73,8 +74,9 @@ BOOL ProcessStatisticsStore::Load(File& file) {
   if (!file.ReadSize32(count))
     return FALSE;
   ProcessStatisticsStore loaded;
-  loaded.records_.reserve(count);
-  loaded.indexes_by_name_.reserve(count);
+  const auto initial_capacity = (std::min)(count, std::size_t(4096));
+  loaded.records_.reserve(initial_capacity);
+  loaded.indexes_by_name_.reserve(initial_capacity);
   for (std::size_t index = 0; index < count; ++index) {
     ProcessStatistics record;
     if (!file.Read(&record.written_bytes, sizeof(record.written_bytes)) || !file.ReadSize32(record.process_index) ||
@@ -85,6 +87,7 @@ BOOL ProcessStatisticsStore::Load(File& file) {
       return FALSE;
     }
     // Keep all saved slots, including duplicate names; old lookup chose the first.
+    record.has_legacy_writes = record.written_bytes != 0;
     loaded.indexes_by_name_.emplace(NameKey(record.name), index);
     loaded.records_.push_back(std::move(record));
   }

@@ -14,7 +14,7 @@
 #include "file_tree_item.h"
 
 namespace {
-constexpr DWORD kVersion = 2;
+constexpr DWORD kVersion = 3;
 constexpr DWORD kMagic = 0x32524853;  // "SHR2", little endian.
 constexpr std::size_t kBlockSize = 1024 * 1024;
 constexpr std::size_t kMaxStringLength = 32768;
@@ -393,6 +393,27 @@ class Reader {
 }  // namespace
 
 class HistoryCodec {
+  template <class Row>
+  static bool SaveRounded(Writer& writer, const Row& row) {
+    return writer.Number(((row.rounded_written_bytes >> 12) << 1) | (row.has_legacy_writes ? 1u : 0u));
+  }
+
+  template <class Row>
+  static bool LoadRounded(Reader& reader, Row& row, DWORD version) {
+    if (version == 2) {
+      row.has_legacy_writes = row.written_bytes != 0;
+      return true;
+    }
+    std::uint64_t encoded;
+    if (!reader.Number(encoded))
+      return false;
+    if ((encoded >> 1) > (UINT64_MAX >> 12))
+      return Invalid();
+    row.rounded_written_bytes = (encoded >> 1) << 12;
+    row.has_legacy_writes = (encoded & 1) != 0;
+    return true;
+  }
+
  public:
 
   static bool Save(Writer& writer, const ProcessStatisticsStore& processes, const FolderTreeItem& root) {
@@ -401,13 +422,13 @@ class HistoryCodec {
     if (!writer.Number(processes.records_.size()))
       return false;
     for (const auto& process : processes.records_)
-      if (!writer.String(process.name) || !writer.Number(process.written_bytes))
+      if (!writer.String(process.name) || !writer.Number(process.written_bytes) || !SaveRounded(writer, process))
         return false;
     std::uint64_t total;
     return SaveNode(writer, root, processes.records_.size(), 0, total) && writer.Finish();
   }
 
-  static bool Load(Reader& reader, ProcessStatisticsStore& processes, FolderTreeItem& root) {
+  static bool Load(Reader& reader, ProcessStatisticsStore& processes, FolderTreeItem& root, DWORD version) {
     std::size_t count;
     if (!reader.Count(count))
       return false;
@@ -417,12 +438,12 @@ class HistoryCodec {
     for (std::size_t index = 0; index < count; ++index) {
       ProcessStatistics record;
       record.process_index = index;
-      if (!reader.String(record.name) || !reader.Number(record.written_bytes))
+      if (!reader.String(record.name) || !reader.Number(record.written_bytes) || !LoadRounded(reader, record, version))
         return false;
       processes.indexes_by_name_.emplace(ProcessStatisticsStore::NameKey(record.name), index);
       processes.records_.push_back(std::move(record));
     }
-    return LoadNode(reader, root, processes.records_.size(), 0) && reader.Finish();
+    return LoadNode(reader, root, processes.records_.size(), 0, version) && reader.Finish();
   }
 
  private:
@@ -440,7 +461,7 @@ class HistoryCodec {
     for (const auto& link : node.process_links_) {
       if (link.process_index >= process_count)
         return Invalid();
-      if (!writer.Number(link.process_index) || !writer.Number(link.written_bytes))
+      if (!writer.Number(link.process_index) || !writer.Number(link.written_bytes) || !SaveRounded(writer, link))
         return false;
     }
     const auto& children = node.GetChildren();
@@ -460,7 +481,7 @@ class HistoryCodec {
   }
 
   static bool LoadNode(
-      Reader& reader, TreeItem& node, std::size_t process_count, std::size_t depth, std::optional<std::uint64_t> tag = {}) {
+      Reader& reader, TreeItem& node, std::size_t process_count, std::size_t depth, DWORD version, std::optional<std::uint64_t> tag = {}) {
     if (depth > kMaxDepth)
       return Invalid();
     std::uint64_t flags = tag.value_or(0);
@@ -485,7 +506,7 @@ class HistoryCodec {
         return false;
       if (link.process_index >= process_count)
         return Invalid();
-      if (!reader.Number(link.written_bytes))
+      if (!reader.Number(link.written_bytes) || !LoadRounded(reader, link, version))
         return false;
       node.process_links_.push_back(link);
     }
@@ -506,7 +527,7 @@ class HistoryCodec {
         child = std::make_unique<FolderTreeItem>();
       else
         child = std::make_unique<FileTreeItem>();
-      if (!LoadNode(reader, *child, process_count, depth + 1, child_tag))
+      if (!LoadNode(reader, *child, process_count, depth + 1, version, child_tag))
         return false;
       child->parent_ = &node;
       if (child->GetWriteSizeTotal() > (std::numeric_limits<std::uint64_t>::max)() - node.values_.total_with_children)
@@ -535,7 +556,7 @@ BOOL history_format::Load(File& file, MonitoringStatistics& statistics, ProcessS
   DWORD version;
   if (!file.Read(&version, sizeof(version)))
     return FALSE;
-  if (version != 1 && version != kVersion)
+  if (version != 1 && version != 2 && version != kVersion)
     return Invalid();
   if (!file.Read(&statistics, sizeof(statistics)))
     return FALSE;
@@ -556,5 +577,5 @@ BOOL history_format::Load(File& file, MonitoringStatistics& statistics, ProcessS
   if (size < header_size)
     return Invalid();
   Reader reader(file, size - header_size);
-  return HistoryCodec::Load(reader, processes, root);
+  return HistoryCodec::Load(reader, processes, root, version);
 }

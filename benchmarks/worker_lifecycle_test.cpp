@@ -405,9 +405,7 @@ void TestCompletePipeline() {
           "Processing drains the queue and both workers remain active");
     {
       auto lock = manager.LockData();
-      Check(manager.GetRootFolder()->GetWriteSizeTotal() == statistics.written_bytes &&
-                manager.GetTreeItemFromPath(CString(L"C:\\Pipeline\\file.dat"))->GetWriteSize() == statistics.written_bytes,
-            "Driver records update file and ancestor totals");
+      Check(manager.GetRootFolder()->GetChildrenCount() == 0, "Driver records do not create file nodes");
     }
     const auto processes = manager.GetProcessStatistics();
     Check(processes.size() == 1 && processes.front().written_bytes == statistics.written_bytes, "Driver records update process totals");

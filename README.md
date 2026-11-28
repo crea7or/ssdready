@@ -17,11 +17,11 @@ not describe the licensing of this open-source repository.
 - Monitor selected drives with the SsdSpy filesystem minifilter.
 - View written and read bytes, write operations, file counts, and monitoring time.
 - Compare actual write sizes with a per-operation 4 KiB rounded estimate.
-- Browse write activity by file and folder and inspect the writing processes.
+- Inspect write activity by process; browse file and folder details saved by older versions.
 - Estimate daily writes and approximate SSD lifetime from the observed workload.
 - Display current and peak event-processing throughput for the current run.
-- Save monitoring history between runs using a compact, checksummed version 2
-  format; existing version 1 histories remain readable.
+- Save monitoring history between runs using a compact, checksummed version 3
+  format; existing version 1 and 2 histories remain readable.
 - Use the system tray and application log to follow monitoring and driver status.
 - Optionally start monitoring at sign-in using a per-user, elevated scheduled
   task. Enable this in Options while running as administrator.
@@ -40,8 +40,8 @@ use the older write-counting heuristic.
 
 For filenames, the filter asks Filter Manager for the normalized path, then
 the opened path. Paging writes use only cached names. If neither is available
-(for example, for some filesystem metadata), the app still counts the bytes
-under `#:\unknown.file`. A saturated record queue can drop writes.
+(for example, for some filesystem metadata), the app still counts the bytes.
+The app does not retain filenames for new writes. A saturated record queue can drop writes.
 
 To check write capture on a test machine, build the optional
 `driver_writeback_test` target in `benchmarks`. With the rebuilt driver attached
@@ -129,26 +129,29 @@ The installer expects `ssdspy.sys` beside its executable, copies it to the
 Windows drivers directory, and configures and starts the `SsdSpy` service.
 
 1. Use **Menu > Select Drives To Monitor** to select drives.
-2. Enable **Collect names of writing processes** in Options if you want process
-   attribution. Leave **Do not log file information** unchecked for file details.
-3. Click **Start** and run your normal workload. Longer, representative sessions
+2. Click **Start** and run your normal workload. Longer, representative sessions
    give more useful daily-write estimates.
-4. Browse the file tree, use **Processes**, or double-click a file/folder label
-   to inspect its writers. Use **Menu > Show App Log** to investigate monitoring errors.
+3. Open **Processes** to inspect writers. Use **Menu > Show App Log** to investigate monitoring errors.
 
 Shadow copies and volumes without a resolved drive letter are excluded from
 drive selection. Monitoring data is stored locally in
 `%APPDATA%\CEZEO software\SsdReady\Monitored.Files`; settings use
 `HKCU\Software\CEZEO software\SsdReady`.
 
-New saves use version 2. Loading version 1 does not change the original file;
-the next successful save migrates it. Older version 1-only applications cannot
-read version 2 files. See [history format details](docs/history-format.md).
+In **Processes**, **4 KiB rounded** rounds each write up separately and **Est. factor**
+divides that total by actual bytes written. Two one-byte writes therefore show
+8 KiB rounded, not 4 KiB. This estimates the effect of write size; it does not
+measure SSD controller write amplification. Process totals are always collected while monitoring.
+
+New saves use version 3. Loading an older history does not change the file until
+the next successful save; older builds cannot read the upgraded file. For
+processes with legacy writes, `>=` shows the measured rounded bytes since migration
+and `N/A` means the lifetime factor cannot be reconstructed.
+See [history format details](docs/history-format.md).
 
 An explicit empty drive selection is preserved across restarts; legacy defaults
 still select all eligible drives. The application log keeps its latest 4,096
-messages. Historical file details remain retained until you clear collected
-data; enable **Do not log file information** for long-running totals-only use.
+messages. Previously saved file details remain available until you clear collected data.
 
 To remove the driver, close SsdReady and run from an elevated PowerShell:
 

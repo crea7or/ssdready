@@ -155,22 +155,26 @@ bool Decode(MemoryFile& file, Model& model) {
   return history_format::Load(file, model.statistics, model.processes, model.root) != FALSE;
 }
 
+void RawFrame(MemoryFile& file, const MemoryFile& header_source, const std::vector<unsigned char>& payload) {
+  file.bytes.assign(header_source.bytes.begin(), header_source.bytes.begin() + 68);
+  Append(file, DWORD(payload.size()));
+  Append(file, DWORD(payload.size()));
+  DWORD crc = 0xffffffff;
+  for (auto byte : payload) {
+    crc ^= byte;
+    for (int bit = 0; bit < 8; ++bit)
+      crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+  }
+  Append(file, crc ^ 0xffffffffu);
+  Check(file.Write(payload.data(), payload.size()), "Write fixture payload");
+  Append(file, std::array<DWORD, 3>{});
+}
+
 void TestInvalidPayloads(const MemoryFile& header_source) {
   // Build raw frames independently, with valid CRCs, to test semantic validation.
   auto invalid = [&](const std::vector<unsigned char>& payload) {
     MemoryFile file;
-    file.bytes.assign(header_source.bytes.begin(), header_source.bytes.begin() + 68);
-    Append(file, DWORD(payload.size()));
-    Append(file, DWORD(payload.size()));
-    DWORD crc = 0xffffffff;
-    for (auto byte : payload) {
-      crc ^= byte;
-      for (int bit = 0; bit < 8; ++bit)
-        crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-    }
-    Append(file, crc ^ 0xffffffffu);
-    Check(file.Write(payload.data(), payload.size()), "Write invalid payload");
-    Append(file, std::array<DWORD, 3>{});
+    RawFrame(file, header_source, payload);
     Model model;
     Check(!Decode(file, model), "Invalid payload with valid checksum is rejected");
   };
@@ -196,10 +200,10 @@ void TestFormats() {
   Check(Decode(legacy, original), "Independent version 1 fixture loads");
   const auto fingerprint = Fingerprint(original);
   MemoryFile compact;
-  Check(history_format::Save(compact, original.statistics, original.processes, original.root), "Save version 2 fixture");
+  Check(history_format::Save(compact, original.statistics, original.processes, original.root), "Save version 3 fixture");
   Model restored;
   Check(Decode(compact, restored) && Fingerprint(restored) == fingerprint,
-        "Version 2 preserves Unicode, unpaired surrogates, duplicate process slots and 64-bit counters");
+        "Version 3 preserves Unicode, unpaired surrogates, duplicate process slots and 64-bit counters");
   auto lock = Core()->GetManager()->LockData();
   const auto before = restored.root.GetWriteSizeTotal();
   CStringArray path;
@@ -219,7 +223,22 @@ void TestFormats() {
   std::memcpy(&stored, empty.bytes.data() + 72, 4);
   Check(raw == stored, "Small incompressible block uses raw storage");
   Model empty_restored;
-  Check(Decode(empty, empty_restored), "Raw version 2 block loads");
+  Check(Decode(empty, empty_restored), "Raw version 3 block loads");
+  // V2: a process and a root link with 5 bytes each; neither stored a rounded count.
+  MemoryFile v2;
+  RawFrame(v2, empty, {1, 2, 'p', 5, 3, 0, 5, 1, 1, 0, 5, 0});
+  v2.bytes[0] = 2;
+  Model migrated;
+  Check(Decode(v2, migrated) && migrated.processes.Get(0)->has_legacy_writes &&
+            migrated.root.GetDirectProcessWrites().front().has_legacy_writes, "Load historical V2 without inventing rounded bytes");
+  migrated.processes.AddWrite(L"p", 3);
+  migrated.root.AddWrite(3, 0);
+  MemoryFile upgraded;
+  Model reopened;
+  Check(history_format::Save(upgraded, migrated.statistics, migrated.processes, migrated.root) && Decode(upgraded, reopened) &&
+            reopened.processes.Get(0)->rounded_written_bytes == 4096 && reopened.processes.Get(0)->has_legacy_writes &&
+            reopened.root.GetDirectProcessWrites().front().rounded_written_bytes == 4096 &&
+            reopened.root.GetDirectProcessWrites().front().has_legacy_writes, "V3 keeps measured bytes and legacy coverage on resave");
   for (std::size_t writes = 0; writes < 7; ++writes) {
     FailingFile failed(writes);
     Check(!history_format::Save(failed, blank.statistics, blank.processes, blank.root) && GetLastError() == ERROR_DISK_FULL,
@@ -269,7 +288,7 @@ void TestFormats() {
   Model large_restored;
   Check(Decode(large_compact, large_restored) && Fingerprint(large_restored) == Fingerprint(large),
         "Multi-block compression and exact model round-trip");
-  Check(large_compact.bytes.size() < large_legacy.bytes.size() / 2, "Version 2 reduces disk size");
+  Check(large_compact.bytes.size() < large_legacy.bytes.size() / 2, "Version 3 reduces disk size");
   for (std::size_t writes : {std::size_t(4), std::size_t(5), std::size_t(6), std::size_t(7)}) {
     FailingFile failed(writes);
     Check(!history_format::Save(failed, large.statistics, large.processes, large.root) && GetLastError() == ERROR_DISK_FULL,
@@ -278,7 +297,7 @@ void TestFormats() {
   large_compact.bytes[80] ^= 0x40;
   Model damaged;
   Check(!Decode(large_compact, damaged), "Corrupted compressed data fails safely");
-  std::cout << "V1 compatibility, V2 round-trip, raw/compressed multi-block data, corruption and Unicode passed.\n";
+  std::cout << "V1 compatibility, V3 round-trip, raw/compressed multi-block data, corruption and Unicode passed.\n";
 }
 
 double LoadPath(const std::filesystem::path& path, Model& model) {
@@ -296,7 +315,7 @@ double SavePath(const std::filesystem::path& path, const Model& model, bool comp
     File file(false, false);
     Check(file.Open(path.c_str(), File::kModeWrite | File::kCreate) &&
               history_format::Save(file, model.statistics, model.processes, model.root) && file.Close(),
-          "Benchmark V2 save");
+          "Benchmark V3 save");
   } else {
     BufferedFile file(false, false);
     const DWORD version = 1;
@@ -310,9 +329,9 @@ double SavePath(const std::filesystem::path& path, const Model& model, bool comp
 
 void Benchmark(const std::filesystem::path& input, const std::filesystem::path& directory) {
   std::filesystem::create_directories(directory);
-  const auto v1 = directory / L"history-v1.files", v2 = directory / L"history-v2.files";
+  const auto v1 = directory / L"history-v1.files", v3 = directory / L"history-v3.files";
   Check(std::filesystem::weakly_canonical(input) != std::filesystem::weakly_canonical(v1) &&
-            std::filesystem::weakly_canonical(input) != std::filesystem::weakly_canonical(v2),
+            std::filesystem::weakly_canonical(input) != std::filesystem::weakly_canonical(v3),
         "Benchmark outputs must differ from input");
   Model model;
   const auto initial = LoadPath(input, model);
@@ -321,7 +340,7 @@ void Benchmark(const std::filesystem::path& input, const std::filesystem::path& 
             << "; processes=" << model.processes.records().size() << std::endl;
   std::array<double, 4> totals{};
   for (int run = 0; run < 3; ++run) {
-    const auto save1 = SavePath(v1, model, false), save2 = SavePath(v2, model, true);
+    const auto save1 = SavePath(v1, model, false), save2 = SavePath(v3, model, true);
     double load1, load2;
     {
       Model loaded;
@@ -330,19 +349,19 @@ void Benchmark(const std::filesystem::path& input, const std::filesystem::path& 
     }
     {
       Model loaded;
-      load2 = LoadPath(v2, loaded);
-      Check(Fingerprint(loaded) == expected, "V2 benchmark model equality");
+      load2 = LoadPath(v3, loaded);
+      Check(Fingerprint(loaded) == expected, "V3 benchmark model equality");
     }
     totals[0] += save1;
     totals[1] += save2;
     totals[2] += load1;
     totals[3] += load2;
-    std::cout << "run=" << run + 1 << " save_v1_s=" << save1 << " save_v2_s=" << save2 << " load_v1_s=" << load1 << " load_v2_s=" << load2
+    std::cout << "run=" << run + 1 << " save_v1_s=" << save1 << " save_v3_s=" << save2 << " load_v1_s=" << load1 << " load_v3_s=" << load2
               << std::endl;
   }
-  std::cout << "mean save_v1_s=" << totals[0] / 3 << " save_v2_s=" << totals[1] / 3 << " load_v1_s=" << totals[2] / 3
-            << " load_v2_s=" << totals[3] / 3 << " v1_bytes=" << std::filesystem::file_size(v1)
-            << " v2_bytes=" << std::filesystem::file_size(v2) << std::endl;
+  std::cout << "mean save_v1_s=" << totals[0] / 3 << " save_v3_s=" << totals[1] / 3 << " load_v1_s=" << totals[2] / 3
+            << " load_v3_s=" << totals[3] / 3 << " v1_bytes=" << std::filesystem::file_size(v1)
+            << " v3_bytes=" << std::filesystem::file_size(v3) << std::endl;
 }
 }  // namespace
 

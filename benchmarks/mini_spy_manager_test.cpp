@@ -94,7 +94,7 @@ void TestRecords() {
   record = Record();
   Check(record.Retrieve(manager) == 1, "Valid write is accepted");
   auto batch = manager.GetNextBatchToProcess();
-  Check(batch && batch->size() == 1 && batch->front().file_name == L"C:\\Folder\\file.dat", "Volume mapping is preserved");
+  Check(batch && batch->size() == 1 && !batch->front().process_name.IsEmpty(), "Write includes process attribution");
   Check(manager.GetStatistics().read_bytes == 3, "Read accounting follows publication");
 
   const std::wstring leaf = std::wstring(180, L'a') + L"\\" + std::wstring(160, L'b') + L"-\u8cc7\u6599.dat";
@@ -104,14 +104,13 @@ void TestRecords() {
   writeback.Set(offsetof(LOG_RECORD, RecordType), ULONG(RECORD_TYPE_NONCACHED_WRITE));
   Check(writeback.Retrieve(manager) == 1, "Keep an ordinary file's completed writeback");
   batch = manager.GetNextBatchToProcess();
-  Check(batch && batch->front().file_name == (L"C:\\" + leaf).c_str() && batch->front().written_bytes == 7,
-        "Writeback preserves long Unicode filenames and maps the volume case-insensitively");
+  Check(batch && batch->front().written_bytes == 7, "Long Unicode names do not affect byte accounting");
   Record unnamed(L"<NO NAME>");
   unnamed.Set(offsetof(LOG_RECORD, RecordType), ULONG(RECORD_TYPE_NONCACHED_WRITE));
   unnamed.Set(offsetof(LOG_RECORD, Data) + offsetof(RECORD_DATA, IrpFlags), ULONG(0x43));
   Check(unnamed.Retrieve(manager) == 1, "A name cache miss does not lose writeback bytes");
   batch = manager.GetNextBatchToProcess();
-  Check(batch && batch->front().file_name == L"#:\\unknown.file", "An unresolved name has its own bucket");
+  Check(batch && batch->front().written_bytes == 7, "Unresolved names do not affect byte accounting");
 
   // A valid prefix is retained if the following record is malformed.
   auto combined = record.storage;
@@ -153,7 +152,7 @@ void TestReparseData() {
   auto record = make_record();
   Check(record.Retrieve(manager) == 1, "Valid reparse record honors substitute offset");
   auto batch = manager.GetNextBatchToProcess();
-  Check(batch && batch->front().file_name == L"C:\\Folder\\linked.dat", "Reparse name is translated and terminated");
+  Check(batch && batch->front().written_bytes == 7, "Valid reparse data preserves the write");
   for (const std::size_t field : {std::size_t(4), std::size_t(8), std::size_t(10)}) {
     record = make_record();
     const USHORT invalid = 0xffff;
@@ -227,6 +226,28 @@ void TestStructuralPaths() {
   Check(manager.GetItemCount() == 2 && manager.GetRootFolder()->CountFiles() == 2, "File count excludes folder and drive nodes");
 }
 
+void TestProcessRounding() {
+  TestCore core;
+  HistoryDirectory history;
+  Core()->GetRuntimeSettings()->user_data_folder_ = history.path();
+  auto& manager = core.manager();
+  Record first, second(L"\\Device\\HarddiskVolume42\\Folder\\second.dat");
+  for (DWORD bytes : {0u, 1u, 4095u, 4096u, 4097u}) {
+    first.Set(offsetof(LOG_RECORD, Data) + offsetof(RECORD_DATA, WriteDataLength), bytes);
+    Check(first.Retrieve(manager) == 1 && manager.ProcessNextLogRecord(), "Account individual writes");
+  }
+  Check(second.Retrieve(manager) == 1 && manager.ProcessNextLogRecord(), "Add sibling write");
+  Check(second.Retrieve(manager) == 1, "Queue process-only record");
+  Check(manager.ProcessNextLogRecord(), "Process the queued write");
+  Check(manager.SaveMonitoredItems() && manager.LoadMonitoredItems(), "Reload rounded history");
+  const auto all = manager.GetProcessStatistics(nullptr, true);
+  Check(all.processes.size() == 1 && all.processes[0].written_bytes == 12303 &&
+            all.processes[0].rounded_written_bytes == 7 * 4096 && !all.processes[0].has_legacy_writes &&
+            manager.GetRoundedWritten() == 7 * 4096 && all.written_bytes == 12303,
+        "Global and process totals round each write, including when file logging is off");
+  Check(manager.GetRootFolder()->GetChildrenCount() == 0, "No file or folder nodes retained after save and reload");
+}
+
 void TestHistory() {
   TestCore core;
   HistoryDirectory history;
@@ -241,10 +262,11 @@ void TestHistory() {
   MonitoringStatistics wire;
   std::memcpy(&version, saved.data(), sizeof(version));
   std::memcpy(&wire, saved.data() + sizeof(version), sizeof(wire));
-  Check(version == 2 && wire.operations == 1 && wire.written_bytes == 7 && wire.read_bytes == 3,
-        "Version 2 statistics preserve all monitoring counters");
+  Check(version == 3 && wire.operations == 1 && wire.written_bytes == 7 && wire.read_bytes == 3,
+        "Version 3 statistics preserve all monitoring counters");
   // Independently create a version 1 manager file, including its process slots.
   {
+    manager.GetTreeItemFromPath(L"C:\\historical.dat")->AddWrite(7, 0);
     File legacy(FALSE, FALSE);
     const DWORD legacy_version = 1;
     const auto processes = manager.GetProcessStatistics();
@@ -258,21 +280,22 @@ void TestHistory() {
     Check(manager.GetRootFolder()->Save(&legacy) && legacy.Close(), "Write legacy tree");
   }
   Check(manager.LoadMonitoredItems() && manager.GetStatistics().written_bytes == 7, "Manager loads version 1 without losing statistics");
-  Check(manager.SaveMonitoredItems(), "A legacy history is saved as version 2");
+  Check(manager.SaveMonitoredItems(), "A legacy history is saved as version 3");
   const auto migrated = history.Read();
   std::memcpy(&version, migrated.data(), sizeof(version));
-  Check(version == 2, "Version 1 history migrates on its next successful save");
+  Check(version == 3, "Version 1 history migrates on its next successful save");
   Check(record.Retrieve(manager) == 1 && manager.ProcessNextLogRecord(), "Populate path cache before reload");
   Check(manager.LoadMonitoredItems(), "Reload valid history");
   std::this_thread::sleep_for(std::chrono::milliseconds(1100));
   Check(manager.GetProcessedItemsPerSecond() == 0, "Restored history is not counted as newly processed events");
   Check(manager.GetMaxProcessedItemsPerSecond() == 0, "Restored historical totals do not set the current run's peak");
   Check(record.Retrieve(manager) == 1 && manager.ProcessNextLogRecord(), "Cached path is safe after reload");
-  Check(manager.GetRootFolder()->GetWriteSizeTotal() == 14, "Reloaded parent pointers propagate updates to the actual root");
+  Check(manager.GetRootFolder()->GetWriteSizeTotal() == 7 && manager.GetTotalWritten() == 14,
+        "Legacy file history remains intact; new writes update global statistics only");
   const auto expected = manager.GetStatistics();
   auto* original_root = manager.GetRootFolder();
   auto invalid = saved;
-  version = 3;
+  version = 4;
   std::memcpy(invalid.data(), &version, sizeof(version));
   history.Write(invalid);
   Check(!manager.LoadMonitoredItems() && GetLastError() == ERROR_INVALID_DATA, "Unknown history versions fail");
@@ -298,7 +321,6 @@ void TestHistory() {
 void TestSnapshots() {
   TestCore core;
   auto& manager = core.manager();
-  Core()->GetInterfaceSettings()->do_not_log_files_.store(true);
   Record record;
   std::thread consumer([&] {
     MiniSpyManager::ProcessLogRecords(&manager);
@@ -320,7 +342,6 @@ void TestSnapshots() {
 void TestProcessingRate() {
   TestCore core;
   auto& manager = core.manager();
-  Core()->GetInterfaceSettings()->do_not_log_files_.store(true);
   Record record;
   Check(manager.GetProcessedItemsPerSecond() == 0, "Initial processing rate is zero");
   Check(manager.GetMaxProcessedItemsPerSecond() == 0, "New application run starts with a zero peak");
@@ -368,6 +389,7 @@ int main() {
     TestRecords();
     TestReparseData();
     TestStructuralPaths();
+    TestProcessRounding();
     TestHistory();
     TestSnapshots();
     TestProcessingRate();

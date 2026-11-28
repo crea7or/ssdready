@@ -76,8 +76,6 @@ void DriveSelectorDialog::OnBnClickedOk() {
         manager->DetachDeviceFromFilter(drive);
       }
     }
-    // Keep this dialog's entries alive through the final paint/destruction.
-    manager->UpdateVolumes(std::make_unique<DriveInfoList>(*volumes_));
     auto* settings = Core()->GetInterfaceSettings();
     settings->selected_drives_ = selected.IsEmpty() ? CString(InterfaceSettings::kNoSelectedDrives) : selected;
     if (!settings->SaveSettings()) {

@@ -30,8 +30,12 @@ void TreeItem::CollectProcessWrites(std::vector<ProcessWriteStatistics>& result,
     const auto inserted = positions.emplace(link.process_index, result.size());
     if (inserted.second)
       result.push_back(link);
-    else
-      result[inserted.first->second].written_bytes += link.written_bytes;
+    else {
+      auto& aggregate = result[inserted.first->second];
+      aggregate.written_bytes += link.written_bytes;
+      aggregate.rounded_written_bytes += link.rounded_written_bytes;
+      aggregate.has_legacy_writes |= link.has_legacy_writes;
+    }
   }
   if (include_children)
     for (const auto& child : GetChildren())
@@ -42,15 +46,16 @@ void TreeItem::SetProcessWrite(std::size_t process_index, DWORD64 bytes) {
   const auto found = std::find_if(process_links_.begin(), process_links_.end(), [process_index](const ProcessWriteStatistics& link) {
     return link.process_index == process_index;
   });
-  if (found != process_links_.end())
+  if (found != process_links_.end()) {
     found->written_bytes += bytes;
-  else
-    process_links_.push_back({bytes, process_index});
+    found->rounded_written_bytes += RoundWriteTo4KiB(bytes);
+  } else
+    process_links_.push_back({bytes, process_index, RoundWriteTo4KiB(bytes)});
 }
 
 void TreeItem::AddWrite(DWORD64 bytes, std::optional<std::size_t> process_index) {
   values_.written_bytes += bytes;
-  values_.rounded_bytes += ((bytes + 4095) & ~DWORD64(4095));
+  values_.rounded_bytes += RoundWriteTo4KiB(bytes);
   if (process_index)
     SetProcessWrite(*process_index, bytes);
   for (auto* node = this; node; node = node->parent_) {
@@ -151,7 +156,7 @@ BOOL TreeItem::Load(File* file) {
   if (!object.Load(file) || !file->Read(&values, sizeof(values)) || !file->ReadSize32(count))
     return FALSE;
   std::vector<ProcessWriteStatistics> links;
-  links.reserve(count);
+  links.reserve((std::min)(count, std::size_t(4096)));
   for (std::size_t index = 0; index < count; ++index) {
     ProcessWriteStatistics link;
     if (!link.Load(file))
@@ -165,7 +170,7 @@ BOOL TreeItem::Load(File* file) {
     return FALSE;
   }
   Children children;
-  children.reserve(count);
+  children.reserve((std::min)(count, std::size_t(4096)));
   // Rebuild the cached total, including files saved with stale root counters.
   values.total_with_children = values.written_bytes;
   for (std::size_t index = 0; index < count; ++index) {

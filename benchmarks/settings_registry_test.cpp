@@ -175,7 +175,7 @@ void TestSettingsAndAutostart(HKEY root, HKEY machine_root) {
   SettingsRegistry registry(root, L"Software\\CEZEO software\\SsdReady");
   RegistryBinding binding(registry);
   InterfaceSettings settings(ConfigureTestTask);
-  Check(settings.collect_process_information_ && !settings.do_not_log_files_ && settings.sort_tree_by_write_size_ &&
+  Check(settings.sort_tree_by_write_size_ &&
             settings.selected_disk_size_ == -1 && !settings.tray_icon_,
         "Defaults exist before loading settings");
   Check(settings.LoadSettings() && settings.selected_disk_size_ == -1, "Load defaults without stored settings");
@@ -186,7 +186,7 @@ void TestSettingsAndAutostart(HKEY root, HKEY machine_root) {
             legacy.WriteInt(L"m_boolSortTreeByWriteSize", 0) && legacy.WriteString(L"m_csSelectedDrives", L"C:D:") &&
             legacy.WriteString(L"m_csLanguage", L"English"),
         "Write legacy setting names");
-  Check(settings.LoadSettings() && !settings.collect_process_information_ && settings.do_not_log_files_ && settings.tray_icon_ &&
+  Check(settings.LoadSettings() && settings.tray_icon_ &&
             settings.start_minimized_ && settings.auto_expand_folders_ && !settings.sort_tree_by_write_size_ &&
             settings.selected_disk_size_ == 3 && settings.selected_drives_ == L"C:D:",
         "Load legacy values and normalize BOOLs");
@@ -200,6 +200,8 @@ void TestSettingsAndAutostart(HKEY root, HKEY machine_root) {
   Check(legacy_run.WriteString(L"SsdReady", L"legacy.exe"), "Create isolated legacy autostart entry");
   settings.autostart_session_ = true;
   Check(settings.SaveSettings(), "Save settings and enable isolated autostart");
+  Check(legacy.GetInt(L"m_boolCollectProcessesInformation", 99) == 99 && legacy.GetInt(L"m_boolDoNotLogFiles", 99) == 99,
+        "Saving settings removes both obsolete capture preferences");
   const auto run = RegistrySection::Open(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run");
   Check(task_enabled && task_executable == RuntimeSettings::GetExecutablePath(), "Elevated autostart receives the exact executable path");
   Check(run.GetString(L"SsdReady", L"missing") == L"missing", "Legacy Run autostart is removed");
@@ -231,20 +233,6 @@ void TestSettingsAndAutostart(HKEY root, HKEY machine_root) {
 #else
   Check(runtime.SaveSettings(), "Runtime debug settings save");
 #endif
-
-  // These atomics are accessed in the same manner as UI and batch workers.
-  std::thread writer([&settings] {
-    for (int index = 0; index < 10000; ++index) {
-      settings.collect_process_information_.store(index % 2 == 0, std::memory_order_relaxed);
-      settings.do_not_log_files_.store(index % 2 != 0, std::memory_order_relaxed);
-    }
-  });
-  for (int index = 0; index < 10000; ++index) {
-    (void)settings.collect_process_information_.load(std::memory_order_relaxed);
-    (void)settings.do_not_log_files_.load(std::memory_order_relaxed);
-  }
-  writer.join();
-  Check(!settings.collect_process_information_ && settings.do_not_log_files_, "Concurrent flag updates finish consistently");
 
   // An unavailable registry must report failure through the settings API.
   bool save_succeeded = false;

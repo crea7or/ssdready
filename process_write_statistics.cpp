@@ -14,6 +14,8 @@ BOOL ProcessWriteStatistics::Load(File* file) {
   if (!file->Read(&bytes, sizeof(bytes)) || !file->ReadSize32(index))
     return FALSE;
   written_bytes = bytes;
+  rounded_written_bytes = 0;
+  has_legacy_writes = bytes != 0;
   process_index = index;
   return TRUE;
 }
