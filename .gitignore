@@ -21,6 +21,7 @@ BuildLog.htm
 *.user
 *.log
 *.exe
+*.7z
 *.sdf
 *.suo
 ipch
