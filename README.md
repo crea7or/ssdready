@@ -136,6 +136,47 @@ To remove the driver, close SsdReady and run from an elevated PowerShell:
 & .\x64\Release\driver_installer.exe uninstall
 ```
 
+## Daily write report
+
+SsdReady can send one anonymous report a day to
+`https://www.ssdready.com/report/` (`kDailyReportUrl` in `daily_report.h`).
+At the first start it asks whether to send reports; the choice can be changed
+later with **Send a daily anonymous write report** in Options. It is on by
+default.
+
+Each report is an HTTPS `POST` of JSON:
+
+```json
+{"uuid":"0f8fad5b-d9cb-469f-a165-70867728950e","date":"2026-11-21",
+ "total_written_bytes":5368709120,"monitored_seconds":61200,
+ "processes":{"chrome.exe":2147483648,"System":1073741824}}
+```
+
+- `uuid` is created randomly once per installation and stored in the registry
+  as `m_csUserId`. With `date`, the local calendar day reported, it lets the
+  server ignore duplicates.
+- `total_written_bytes` and `processes` are the bytes written that day, in total
+  and per process name, largest first. Processes with no writes that day are
+  omitted. File and folder names are never sent.
+- `monitored_seconds` is how long monitoring ran that day. Writes are recorded
+  only while SsdReady monitors, so it identifies partial days, such as the day
+  reporting was turned on.
+- Each day is the growth from a baseline taken when the day began. A day that
+  ended while SsdReady was closed is reported at the next start. Days it did
+  not run produce no report. Turning reporting on later starts a new baseline,
+  so the first report covers only that day.
+- The monitoring history is saved at every date change and whenever a baseline
+  is taken, even with reporting off. A crash therefore loses at most part of
+  one day, and the saved counters are never below the baseline. Counters that
+  are lower anyway, for example after a failed save, count as no growth rather
+  than as one huge day.
+- **Clear collected data** keeps the day's writes made so far for its report,
+  then saves the cleared history immediately.
+- Unsent reports are kept in `Daily.Report` next to the history, at most 30.
+  Network and server errors are retried hourly; a 4xx response other than 408
+  or 429 discards the report. Turning the option off deletes the file and any
+  undelivered reports.
+
 ## Tests and performance tuning
 
 The Google Benchmark executables exercise the same retrieval and processing

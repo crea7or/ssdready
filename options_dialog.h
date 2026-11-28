@@ -36,6 +36,7 @@ class OptionsDialog : public DialogBase {
   CButton check_start_minimized_;
   CButton check_auto_expand_;
   CButton check_sort_files_;
+  CButton check_daily_report_;
 
   BOOL collect_processes_information_;
   BOOL autostart_session_;
@@ -44,6 +45,7 @@ class OptionsDialog : public DialogBase {
   BOOL tray_icon_;
   BOOL auto_expand_folders_;
   BOOL sort_tree_by_write_size_;
+  BOOL daily_report_enabled_;
 
  public:
 

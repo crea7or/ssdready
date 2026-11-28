@@ -6,6 +6,7 @@
 
 #include "afxcmn.h"
 #include "afxwin.h"
+#include "daily_report.h"
 #include "drive_size_combo_box.h"
 #include "drive_size_option.h"
 #include "monitoring_tree_ctrl.h"
@@ -67,6 +68,10 @@ class MainDialog : public ResizableDialog {
 
   UINT_PTR timer_ = 0;
   DWORD tree_update_counter_;
+  DWORD daily_report_counter_ = 0;
+  DailyReporter daily_reporter_;
+
+  void AskAboutDailyReport();
   DWORD64 estimated_endurance_bytes_ = 0;
 
   BOOL OnInitDialog() override;

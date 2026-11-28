@@ -112,6 +112,9 @@
     <ClCompile Include="ssd_ready_app.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="daily_report.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="drive_size_combo_box.cpp">
       <Filter>Interface</Filter>
     </ClCompile>
@@ -239,6 +242,9 @@
       <Filter>Dialogs</Filter>
     </ClInclude>
     <ClInclude Include="ssd_ready_app.h">
+      <Filter>System</Filter>
+    </ClInclude>
+    <ClInclude Include="daily_report.h">
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="drive_size_combo_box.h">

@@ -27,6 +27,14 @@ class InterfaceSettings : public Settings {
   bool sort_tree_by_write_size_ = true;
   int selected_disk_size_ = -1;
   CString selected_drives_;
+  // Daily write report: on by default, confirmed once at the first start.
+  bool daily_report_enabled_ = true;
+  bool daily_report_asked_ = false;
+  // Random per-installation ID sent with each daily report.
+  CString user_id_;
+
+  // Saves only the daily report choice, without touching the autostart task.
+  BOOL SaveDailyReportSettings();
   // Legacy empty means all drives. A non-letter sentinel means explicitly none.
   static constexpr LPCWSTR kNoSelectedDrives = L"-";
 

@@ -31,7 +31,7 @@ set(APP_SOURCES
   string_utils.cpp named_object.cpp process_statistics.cpp process_write_statistics.cpp
   sortable_list_ctrl.cpp process_list_ctrl.cpp
   folder_tree_item.cpp monitoring_tree_ctrl.cpp app_log.cpp
-  autostart_task.cpp interface_settings.cpp runtime_settings.cpp settings_registry.cpp)
+  autostart_task.cpp interface_settings.cpp runtime_settings.cpp settings_registry.cpp daily_report.cpp)
 list(TRANSFORM APP_SOURCES PREPEND "${APP_ROOT}/")
 add_library(benchmark_runtime STATIC ${APP_SOURCES} ${APP_ROOT}/application_core.cpp benchmark_workload.cpp)
 target_include_directories(benchmark_runtime PUBLIC "${APP_ROOT}" "${CMAKE_CURRENT_LIST_DIR}" "${VERSION_DIR}")
@@ -149,3 +149,10 @@ target_include_directories(installer_paths_test PRIVATE ${APP_ROOT})
 target_compile_options(installer_paths_test PRIVATE /W4)
 add_test(NAME installer_paths COMMAND installer_paths_test)
 set_tests_properties(installer_paths PROPERTIES TIMEOUT 30)
+
+add_executable(daily_report_test daily_report_test.cpp)
+target_link_libraries(daily_report_test PRIVATE benchmark_runtime)
+target_compile_options(daily_report_test PRIVATE /W4 /Gy)
+target_link_options(daily_report_test PRIVATE /OPT:REF)
+add_test(NAME daily_report COMMAND daily_report_test)
+set_tests_properties(daily_report PROPERTIES TIMEOUT 60)

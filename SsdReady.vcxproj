@@ -220,6 +220,7 @@ if not exist "%CMAKE_EXE%" set "CMAKE_EXE=cmake"
     <ClCompile Include="named_object.cpp" />
     <ClCompile Include="tree_item.cpp" />
     <ClCompile Include="folder_tree_item.cpp" />
+    <ClCompile Include="daily_report.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="drive_size_combo_box.h" />
@@ -260,6 +261,7 @@ if not exist "%CMAKE_EXE%" set "CMAKE_EXE=cmake"
     <ClInclude Include="Resource.h" />
     <ClInclude Include="ssd_ready_app.h" />
     <ClInclude Include="main_dialog.h" />
+    <ClInclude Include="daily_report.h" />
     <ClInclude Include="application_core.h" />
     <ClInclude Include="app_log.h" />
     <ClInclude Include="history_format.h" />

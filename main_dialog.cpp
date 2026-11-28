@@ -139,6 +139,10 @@ BOOL MainDialog::OnInitDialog() {
     OnButtonStartStop();
   }
 
+  AskAboutDailyReport();
+  // History is loaded, so a day that ended while SsdReady was closed is reported now.
+  daily_reporter_.Tick();
+
   Core()->SetStartingUp(FALSE);
 
   BeginLayout();
@@ -213,7 +217,30 @@ void MainDialog::OnButtonStartStop() {
   }
 }
 
+void MainDialog::AskAboutDailyReport() {
+  auto* settings = Core()->GetInterfaceSettings();
+  if (settings->daily_report_asked_)
+    return;
+  const int answer = AfxMessageBox(
+      L"SsdReady can send a short anonymous report once a day to help collect SSD write statistics. It contains:\n\n"
+      L"  - a random ID created for this installation\n"
+      L"  - the date of the reported day\n"
+      L"  - bytes written that day, in total and per process name (for example, chrome.exe)\n\n"
+      L"File and folder names are never sent. You can change this later in Options.\n\n"
+      L"Send daily reports?",
+      MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON1);
+  settings->daily_report_enabled_ = answer == IDYES;
+  settings->daily_report_asked_ = true;
+  if (!settings->SaveDailyReportSettings())
+    AppLog::Get().Add(L"Could not save the daily report choice now; it is saved again on exit.");
+}
+
 void MainDialog::OnTimer(UINT_PTR timer_id) {
+  if (++daily_report_counter_ >= 60) {
+    daily_report_counter_ = 0;
+    daily_reporter_.Tick();
+  }
+
   const auto statistics = Core()->GetManager()->GetStatistics();
   const auto monitored_seconds = (std::max)(statistics.monitored_seconds, std::uint64_t(1));
   const DWORD64 written_bytes = statistics.written_bytes;
@@ -367,7 +394,8 @@ void MainDialog::MoveControlLeftTo(UINT id, int x, int width) {
 }
 
 void MainDialog::OnBnClickedButtonClearData() {
-  Core()->GetManager()->ClearData();
+  // Keeps today's writes for its daily report and saves the cleared history.
+  daily_reporter_.ClearCollectedData();
 }
 
 void MainDialog::OnBnClickedButtonHelp() {
