@@ -89,6 +89,7 @@ typedef __success(return >= 0) LONG NTSTATUS;
 
 #define RECORD_TYPE_NORMAL                       0x00000000
 #define RECORD_TYPE_FILETAG                      0x00000004
+#define RECORD_TYPE_NONCACHED_WRITE              0x00000008
 
 #define RECORD_TYPE_FLAG_STATIC                  0x80000000
 #define RECORD_TYPE_FLAG_EXCEED_MEMORY_ALLOWANCE 0x20000000

@@ -82,8 +82,12 @@ NTSTATUS DriverEntry (	__in PDRIVER_OBJECT DriverObject,	__in PUNICODE_STRING Re
 	OBJECT_ATTRIBUTES oa;
 	UNICODE_STRING uniString;
 	NTSTATUS status = STATUS_SUCCESS;
+	ULONG lookasideFlags = 0;
+#if defined(NTDDI_WIN8) && NTDDI_VERSION >= NTDDI_WIN8
+	lookasideFlags = POOL_NX_ALLOCATION;
+#endif
 
-	try 
+	__try
 	{
 
 		//
@@ -99,7 +103,7 @@ NTSTATUS DriverEntry (	__in PDRIVER_OBJECT DriverObject,	__in PUNICODE_STRING Re
 
 		InitializeListHead( &MiniSpyData.OutputBufferList );
 		KeInitializeSpinLock( &MiniSpyData.OutputBufferLock );
-		ExInitializeNPagedLookasideList( &MiniSpyData.FreeBufferList, NULL,	 NULL, 0, RECORD_SIZE, SPY_TAG, 0 );
+		ExInitializeNPagedLookasideList( &MiniSpyData.FreeBufferList, NULL, NULL, lookasideFlags, RECORD_SIZE, SPY_TAG, 0 );
 
 #if MINISPY_VISTA
 
@@ -128,14 +132,14 @@ NTSTATUS DriverEntry (	__in PDRIVER_OBJECT DriverObject,	__in PUNICODE_STRING Re
 
 		if (!NT_SUCCESS( status )) 
 		{
-		   leave;
+		   __leave;
 		}
 
 		status	= FltBuildDefaultSecurityDescriptor( &sd, FLT_PORT_ALL_ACCESS );
 
 		if (!NT_SUCCESS( status )) 
 		{
-			leave;
+			__leave;
 		}
 
 		RtlInitUnicodeString( &uniString, MINISPY_PORT_NAME );
@@ -148,7 +152,7 @@ NTSTATUS DriverEntry (	__in PDRIVER_OBJECT DriverObject,	__in PUNICODE_STRING Re
 
 		if (!NT_SUCCESS( status )) 
 		{
-			leave;
+			__leave;
 		}
 
 		//
@@ -157,7 +161,7 @@ NTSTATUS DriverEntry (	__in PDRIVER_OBJECT DriverObject,	__in PUNICODE_STRING Re
 		status = FltStartFiltering( MiniSpyData.Filter );
 
 	} 
-	finally 
+	__finally
 	{
 		if (!NT_SUCCESS( status ) ) 
 		{
@@ -169,6 +173,7 @@ NTSTATUS DriverEntry (	__in PDRIVER_OBJECT DriverObject,	__in PUNICODE_STRING Re
 			 {
 				 FltUnregisterFilter( MiniSpyData.Filter );
 			 }
+			 SpyEmptyOutputBufferList();
 			 ExDeleteNPagedLookasideList( &MiniSpyData.FreeBufferList );
 		}
 	}
@@ -202,9 +207,9 @@ NTSTATUS SpyConnect( __in PFLT_PORT ClientPort,	__in PVOID ServerPortCookie,	__i
 	UNREFERENCED_PARAMETER( ServerPortCookie );
 	UNREFERENCED_PARAMETER( ConnectionContext );
 	UNREFERENCED_PARAMETER( SizeOfContext);
-	UNREFERENCED_PARAMETER( ConnectionCookie );
 	ASSERT( MiniSpyData.ClientPort == NULL );
 	MiniSpyData.ClientPort = ClientPort;
+	*ConnectionCookie = ULongToPtr( (ULONG)InterlockedIncrement( &MiniSpyData.SessionGeneration ) );
 	return STATUS_SUCCESS;
 }
 
@@ -230,14 +235,9 @@ VOID SpyDisconnect( __in_opt PVOID ConnectionCookie   )
 	//
 	//	Close our handle
 	//
-	FltCloseClientPort( MiniSpyData.Filter, &MiniSpyData.ClientPort );
-
-	//
-	//	Nobody will collect what is queued; release its nonpaged pool now.
-	//	The next client starts from new records and reads.
-	//
+	InterlockedIncrement( &MiniSpyData.SessionGeneration );
 	SpyEmptyOutputBufferList();
-	SpyTakeReadBytes();
+	FltCloseClientPort( MiniSpyData.Filter, &MiniSpyData.ClientPort );
 }
 
 /*++
@@ -338,7 +338,7 @@ NTSTATUS SpyMessage ( __in PVOID ConnectionCookie,	__in_bcount_opt(InputBufferSi
 	MINISPY_COMMAND command;
 	NTSTATUS status;
 	PAGED_CODE();
-	UNREFERENCED_PARAMETER( ConnectionCookie );
+	*ReturnOutputBufferLength = 0;
 
 	//
 	//						**** PLEASE READ ****
@@ -358,7 +358,7 @@ NTSTATUS SpyMessage ( __in PVOID ConnectionCookie,	__in_bcount_opt(InputBufferSi
 
 	if ((InputBuffer != NULL) && (InputBufferSize >= (FIELD_OFFSET(COMMAND_MESSAGE,Command) + sizeof(MINISPY_COMMAND)))) 
 	{
-		try  
+		__try
 		{
 			//
 			//	Probe and capture input message: the message is raw user mode
@@ -366,7 +366,7 @@ NTSTATUS SpyMessage ( __in PVOID ConnectionCookie,	__in_bcount_opt(InputBufferSi
 			//
 			command = ((PCOMMAND_MESSAGE) InputBuffer)->Command;
 		} 
-		except( EXCEPTION_EXECUTE_HANDLER ) 
+		__except( EXCEPTION_EXECUTE_HANDLER )
 		{
 			return GetExceptionCode();
 		}
@@ -384,44 +384,23 @@ NTSTATUS SpyMessage ( __in PVOID ConnectionCookie,	__in_bcount_opt(InputBufferSi
 					break;
 				}
 
-				//
-				//	We want to validate that the given buffer is POINTER
-				//	aligned.  But if this is a 64bit system and we want to
-				//	support 32bit applications we need to be careful with how
-				//	we do the check.  Note that the way SpyGetLog is written
-				//	it actually does not care about alignment but we are
-				//	demonstrating how to do this type of check.
-				//
-
 #if defined(_WIN64)
 				if (IoIs32bitProcess( NULL )) 
 				{
-					//
-					//	Validate alignment for the 32bit process on a 64bit
-					//	system
-					//
-					if (!IS_ALIGNED(OutputBuffer,sizeof(ULONG))) 
-					{
-						status = STATUS_DATATYPE_MISALIGNMENT;
-						break;
-					}
-				} 
-				else 
-				{
-#endif
-					if (!IS_ALIGNED(OutputBuffer,sizeof(PVOID))) 
-					{
-						status = STATUS_DATATYPE_MISALIGNMENT;
-						break;
-					}
-
-#if defined(_WIN64)
+					// RECORD_DATA contains a native-width FILE_ID.
+					status = STATUS_NOT_SUPPORTED;
+					break;
 				}
 #endif
+				if (!IS_ALIGNED(OutputBuffer,sizeof(PVOID)))
+				{
+					status = STATUS_DATATYPE_MISALIGNMENT;
+					break;
+				}
 				//
 				//	Get the log record.
 				//
-				status = SpyGetLog( OutputBuffer, OutputBufferSize,	ReturnOutputBufferLength );
+				status = SpyGetLog( PtrToUlong( ConnectionCookie ), OutputBuffer, OutputBufferSize, ReturnOutputBufferLength );
 				break;
 
 			case GetMiniSpyVersion:
@@ -452,12 +431,12 @@ NTSTATUS SpyMessage ( __in PVOID ConnectionCookie,	__in_bcount_opt(InputBufferSi
 				//	Protect access to raw user-mode output buffer with an
 				//	exception handler
 				//
-				try 
+				__try
 				{
 					((PMINISPYVER)OutputBuffer)->Major = MINISPY_MAJ_VERSION;
 					((PMINISPYVER)OutputBuffer)->Minor = MINISPY_MIN_VERSION;
 				}
-				except( EXCEPTION_EXECUTE_HANDLER ) 
+				__except( EXCEPTION_EXECUTE_HANDLER )
 				{
 
 					  return GetExceptionCode();
@@ -486,25 +465,21 @@ NTSTATUS SpyMessage ( __in PVOID ConnectionCookie,	__in_bcount_opt(InputBufferSi
 //				Operation filtering routines
 //---------------------------------------------------------------------------
 
-//	The app counts a synchronous paging write only for NTFS metadata files,
-//	whose names contain '$'; other ones flush cached data it already counted.
-//	Keep in step with MiniSpyManager::RetrieveLogRecordsBatch in SsdReady.
-static BOOLEAN SpyIsIgnoredPagingWrite ( __in PFLT_IO_PARAMETER_BLOCK Iopb, __in PCWSTR Name, __in USHORT NameCharacters )
+// Prime Filter Manager's name cache while a writable file is being opened.
+// Later writeback can only consult the cache; it must not query the filesystem.
+FLT_POSTOP_CALLBACK_STATUS SpyPostCreateName( PFLT_CALLBACK_DATA Data, PCFLT_RELATED_OBJECTS FltObjects,
+	PVOID CompletionContext, FLT_POST_OPERATION_FLAGS Flags )
 {
-	USHORT index;
-
-	if (!FlagOn( Iopb->IrpFlags, IRP_SYNCHRONOUS_PAGING_IO ))
+	PFLT_FILE_NAME_INFORMATION nameInfo;
+	UNREFERENCED_PARAMETER( CompletionContext );
+	if (!FlagOn( Flags, FLTFL_POST_OPERATION_DRAINING ) && (MiniSpyData.SessionGeneration & 1) &&
+		NT_SUCCESS( Data->IoStatus.Status ) && Data->IoStatus.Status != STATUS_REPARSE &&
+		FltObjects->FileObject->WriteAccess &&
+		NT_SUCCESS( FltGetFileNameInformation( Data, FLT_FILE_NAME_NORMALIZED | FLT_FILE_NAME_QUERY_DEFAULT, &nameInfo ) ))
 	{
-		return FALSE;
+		FltReleaseFileNameInformation( nameInfo );
 	}
-	for (index = 0; index < NameCharacters; ++index)
-	{
-		if (Name[index] == L'$')
-		{
-			return FALSE;
-		}
-	}
-	return TRUE;
+	return FLT_POSTOP_FINISHED_PROCESSING;
 }
 
 /*++
@@ -537,31 +512,28 @@ FLT_PREOP_CALLBACK_STATUS SpyPreOperationCallback ( __inout PFLT_CALLBACK_DATA D
 {
 	PFLT_IO_PARAMETER_BLOCK iopb = Data->Iopb;
 	PRECORD_LIST recordList;
-	PFLT_FILE_NAME_INFORMATION nameInfo;
-	UNICODE_STRING name;
-	ULONG volumeNameSize;
+	PFLT_FILE_NAME_INFORMATION nameInfo = NULL;
+	UNICODE_STRING unknown = RTL_CONSTANT_STRING( L"<NO NAME>" );
+	ULONG generation = (ULONG)MiniSpyData.SessionGeneration;
 	// 0 - not resolved
 	// 1 - resolved in NORMALIZED
 	// 2 - resolved in OPENED
 	USHORT statusNameResolve = 0;
 
+	*CompletionContext = NULL;
 	//	Records are only useful to a connected client. Without one they would
 	//	fill nonpaged pool up to the record limit and stay there.
-	if (MiniSpyData.ClientPort == NULL)
+	if (!(generation & 1) ||
+		(FLT_IS_IRP_OPERATION( Data ) && FlagOn( iopb->MinorFunction, IRP_MN_COMPLETE )))
 	{
 		return FLT_PREOP_SUCCESS_NO_CALLBACK;
 	}
 
 	if (iopb->MajorFunction == IRP_MJ_READ)
 	{
-		SpyAddReadBytes( iopb->Parameters.Read.Length );
-		return FLT_PREOP_SUCCESS_NO_CALLBACK;
-	}
-
-	//	IRP_MN_COMPLETE commits an MDL write that was logged at IRP_MN_MDL.
-	if (FlagOn( iopb->MinorFunction, IRP_MN_COMPLETE ))
-	{
-		return FLT_PREOP_SUCCESS_NO_CALLBACK;
+		// No record allocation for reads. Count the transfer at completion.
+		*CompletionContext = ULongToPtr( generation );
+		return FLT_PREOP_SUCCESS_WITH_CALLBACK;
 	}
 
 	recordList = SpyNewRecord();
@@ -570,48 +542,28 @@ FLT_PREOP_CALLBACK_STATUS SpyPreOperationCallback ( __inout PFLT_CALLBACK_DATA D
 		return FLT_PREOP_SUCCESS_NO_CALLBACK;
 	}
 
-	//	Build the name in the record itself, leaving room for the terminator.
-	name.Buffer = recordList->LogRecord.Name;
-	name.Length = 0;
-	name.MaximumLength = (USHORT)(MAX_NAME_SPACE - sizeof( UNICODE_NULL ));
-
 	if (FltObjects->FileObject != NULL)
 	{
-		if (NT_SUCCESS( FltGetFileNameInformation( Data, FLT_FILE_NAME_NORMALIZED | FLT_FILE_NAME_QUERY_DEFAULT, &nameInfo ) ))
+		ULONG method = FlagOn( iopb->IrpFlags, IRP_PAGING_IO ) ?
+			FLT_FILE_NAME_QUERY_CACHE_ONLY : FLT_FILE_NAME_QUERY_ALWAYS_ALLOW_CACHE_LOOKUP;
+		if (NT_SUCCESS( FltGetFileNameInformation( Data, FLT_FILE_NAME_NORMALIZED | method, &nameInfo ) ))
 		{
-			RtlCopyUnicodeString( &name, &nameInfo->Name );
-			FltReleaseFileNameInformation( nameInfo );
 			statusNameResolve = 1;
 		}
-		else if (NT_SUCCESS( FltGetFileNameInformation( Data, FLT_FILE_NAME_OPENED | FLT_FILE_NAME_QUERY_ALWAYS_ALLOW_CACHE_LOOKUP, &nameInfo ) ))
+		else if (NT_SUCCESS( FltGetFileNameInformation( Data, FLT_FILE_NAME_OPENED | method, &nameInfo ) ))
 		{
-			RtlCopyUnicodeString( &name, &nameInfo->Name );
-			FltReleaseFileNameInformation( nameInfo );
-			statusNameResolve = 2;
-		}
-		else if (NT_SUCCESS( FltGetVolumeName( FltObjects->Volume, &name, &volumeNameSize ) ))
-		{
-			//	Last resort; FileName is only guaranteed during create.
-			RtlUnicodeStringCat( &name, &FltObjects->FileObject->FileName );
 			statusNameResolve = 2;
 		}
 	}
-	if (statusNameResolve == 0)
-	{
-		RtlInitUnicodeString( &name, L"<NO NAME>" );
-	}
-
-	SpySetRecordName( &recordList->LogRecord, &name );
 	recordList->LogRecord.Reserved = statusNameResolve;
-
-	if (SpyIsIgnoredPagingWrite( iopb, recordList->LogRecord.Name, (USHORT)(name.Length / sizeof( WCHAR )) ))
-	{
-		SpyFreeRecord( recordList );
-		return FLT_PREOP_SUCCESS_NO_CALLBACK;
-	}
+	recordList = SpySetRecordName( recordList, statusNameResolve ? &nameInfo->Name : &unknown );
+	if (statusNameResolve)
+		FltReleaseFileNameInformation( nameInfo );
+	recordList->LogRecord.RecordType |= RECORD_TYPE_NONCACHED_WRITE;
 
 	SpyLogPreOperationData( Data, FltObjects, recordList );
-	recordList->LogRecord.Data.ReadDataLength = SpyTakeReadBytes();
+	// Internal until enqueue: SpyLog replaces this with the session's reads.
+	recordList->LogRecord.Data.ReadDataLength = generation;
 
 	*CompletionContext = recordList;
 	return FLT_PREOP_SUCCESS_WITH_CALLBACK;
@@ -650,23 +602,32 @@ Return Value:
 --*/
 {
 	PRECORD_LIST recordList;
-	PRECORD_LIST reparseRecordList = NULL;
-	PLOG_RECORD reparseLogRecord;
-	PFLT_TAG_DATA_BUFFER tagData;
-	ULONG copyLength;
+	KIRQL oldIrql;
 
 	UNREFERENCED_PARAMETER( FltObjects );
+
+	if (Data->Iopb->MajorFunction == IRP_MJ_READ)
+	{
+		if (!FlagOn( Flags, FLTFL_POST_OPERATION_DRAINING ) && NT_SUCCESS( Data->IoStatus.Status ))
+		{
+			KeAcquireSpinLock( &MiniSpyData.OutputBufferLock, &oldIrql );
+			if ((ULONG)MiniSpyData.SessionGeneration == PtrToUlong( CompletionContext ))
+			{
+				MiniSpyData.PendingReadBytes += Data->IoStatus.Information;
+			}
+			KeReleaseSpinLock( &MiniSpyData.OutputBufferLock, oldIrql );
+		}
+		return FLT_POSTOP_FINISHED_PROCESSING;
+	}
 
 	recordList = (PRECORD_LIST)CompletionContext;
 
 	//
 	//	If our instance is in the process of being torn down don't bother to
 	//	log this record, free it now. A failed write changed nothing on disk.
-	//	Either way, return its read bytes so the next record carries them.
 	//
 	if (FlagOn(Flags,FLTFL_POST_OPERATION_DRAINING) || !NT_SUCCESS( Data->IoStatus.Status ))
 	{
-		SpyAddReadBytes( (LONG64)recordList->LogRecord.Data.ReadDataLength );
 		SpyFreeRecord( recordList );
 		return FLT_POSTOP_FINISHED_PROCESSING;
 	}
@@ -675,62 +636,13 @@ Return Value:
 	//	Set completion information into the record
 	//
 	SpyLogPostOperationData( Data, recordList );
-
-	//
-	//	Log reparse tag information if specified.
-	//
-	tagData = Data->TagData;
-	if (tagData) 
+	if (!recordList->LogRecord.Data.WriteDataLength)
 	{
-		reparseRecordList = SpyNewRecord();
-
-		if (reparseRecordList) 
-		{
-			//
-			//	only copy the DATA portion of the information
-			//
-			RtlCopyMemory( &reparseRecordList->LogRecord.Data, &recordList->LogRecord.Data, sizeof(RECORD_DATA));
-
-			reparseLogRecord = &reparseRecordList->LogRecord;
-
-			copyLength = FLT_TAG_DATA_BUFFER_HEADER_SIZE + tagData->TagDataLength;
-
-			if(copyLength > MAX_NAME_SPACE) 
-			{
-				copyLength = MAX_NAME_SPACE;
-			}
-
-			//
-			//	Copy reparse data
-			//
-			RtlCopyMemory( &reparseRecordList->LogRecord.Name[0], tagData, copyLength );
-
-			reparseLogRecord->RecordType |= RECORD_TYPE_FILETAG;
-			reparseLogRecord->Length += (ULONG) ROUND_TO_SIZE( copyLength, sizeof( PVOID ) );
-		}
+		SpyFreeRecord( recordList );
+		return FLT_POSTOP_FINISHED_PROCESSING;
 	}
 
-	//
-	//	Send the logged information to the user service.
-	//
 	SpyLog( recordList );
-
-	if (reparseRecordList) 
-	{
-		SpyLog( reparseRecordList );
-	}
-
-	//
-	//	For creates within a transaction enlist in the transaction
-	//	if we haven't already done.
-	//
-	if ((FltObjects->Transaction != NULL) && (Data->Iopb->MajorFunction == IRP_MJ_CREATE) && (Data->IoStatus.Status == STATUS_SUCCESS)) 
-	{
-		//
-		//	Enlist in the transaction.
-		//
-		SpyEnlistInTransaction( FltObjects );
-	}
 
 	return FLT_POSTOP_FINISHED_PROCESSING;
 }

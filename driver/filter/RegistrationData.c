@@ -9,8 +9,7 @@ Module Name:
 
 Abstract:
 
-    This filters registration information.  Note that this is in a unique file
-    so it could be set into the INIT section.
+    Filter registration data.
 
 Environment:
 
@@ -24,21 +23,8 @@ Environment:
 //  Registration information for FLTMGR.
 //---------------------------------------------------------------------------
 
-//
-//  Tells the compiler to define all following DATA and CONSTANT DATA to
-//  be placed in the INIT segment.
-//
-
-#ifdef ALLOC_DATA_PRAGMA
-    #pragma data_seg("INIT")
-    #pragma const_seg("INIT")
-#endif
-
 CONST FLT_OPERATION_REGISTRATION Callbacks[] = {
-//    { IRP_MJ_CREATE,
-  //    0,
-//      SpyPreOperationCallback,
-//      SpyPostOperationCallback },
+    { IRP_MJ_CREATE, 0, NULL, SpyPostCreateName },
 
 //   { IRP_MJ_CREATE_NAMED_PIPE,
 //      0,
@@ -56,7 +42,7 @@ CONST FLT_OPERATION_REGISTRATION Callbacks[] = {
       SpyPostOperationCallback },
 
     { IRP_MJ_WRITE,
-      0,
+      FLTFL_OPERATION_REGISTRATION_SKIP_CACHED_IO,
       SpyPreOperationCallback,
       SpyPostOperationCallback },
 /*
@@ -288,15 +274,3 @@ CONST FLT_REGISTRATION FilterRegistration = {
 #endif // MINISPY_VISTA
 
 };
-
-
-//
-//  Tells the compiler to restore the given section types back to their previous
-//  section definition.
-//
-
-#ifdef ALLOC_DATA_PRAGMA
-    #pragma data_seg()
-    #pragma const_seg()
-#endif
-

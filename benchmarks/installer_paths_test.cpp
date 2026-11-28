@@ -1,4 +1,4 @@
-#include "DriverInstaller/installer_paths.h"
+#include "driver_installer/installer_paths.h"
 
 #include <windows.h>
 

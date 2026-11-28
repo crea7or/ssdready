@@ -21,7 +21,8 @@
 #include <fltUser.h>
 #include "minispy.h"
 
-#define BUFFER_SIZE 	4096
+// A batch must fit at least one record with a maximum-length UNICODE_STRING.
+#define BUFFER_SIZE (0x10000 + sizeof(LOG_RECORD) + sizeof(PVOID))
 
 //	Structure for managing current state.
 typedef struct _LOG_CONTEXT 
@@ -34,8 +35,8 @@ typedef struct _LOG_CONTEXT
 	BOOLEAN NextLogToScreen;
 		
 	// For synchronizing shutting down of both threads	
-	BOOLEAN CleaningUp;
-	HANDLE	ShutDown;
+	volatile LONG CleaningUp;
+	CRITICAL_SECTION FileLock;
 	
 } LOG_CONTEXT, *PLOG_CONTEXT;
 

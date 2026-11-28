@@ -48,6 +48,10 @@ foreach(stage retrieve process)
 endforeach()
 
 enable_testing()
+# Requires an attached SsdSpy instance and exclusive use of its communication port.
+add_executable(driver_writeback_test EXCLUDE_FROM_ALL driver_writeback_test.cpp)
+target_link_libraries(driver_writeback_test PRIVATE FltLib)
+
 add_executable(history_format_test history_format_test.cpp)
 target_link_libraries(history_format_test PRIVATE benchmark_runtime)
 target_compile_options(history_format_test PRIVATE /W4 /Gy)
@@ -143,7 +147,7 @@ target_link_options(ui_controls_test PRIVATE /OPT:REF)
 add_test(NAME ui_controls COMMAND ui_controls_test)
 set_tests_properties(ui_controls PROPERTIES TIMEOUT 60)
 
-add_executable(installer_paths_test installer_paths_test.cpp ${APP_ROOT}/DriverInstaller/installer_paths.cpp)
+add_executable(installer_paths_test installer_paths_test.cpp ${APP_ROOT}/driver_installer/installer_paths.cpp)
 target_compile_definitions(installer_paths_test PRIVATE UNICODE _UNICODE)
 target_include_directories(installer_paths_test PRIVATE ${APP_ROOT})
 target_compile_options(installer_paths_test PRIVATE /W4)

@@ -30,6 +30,26 @@ The lifetime figure is an estimate based on workload and assumed endurance.
 Filesystem write totals and the 4 KiB approximation do not measure physical NAND
 wear or controller write amplification.
 
+The driver under `driver/` counts **completed noncached filesystem writes** on
+attached volumes. This includes direct I/O and paging writes that flush dirty
+cached or memory-mapped data. Copying data into the Windows file cache does not
+count as another write. Several application writes can become one flush, and
+the requestor at flush time can be System rather than the original process.
+This behavior requires rebuilding the driver and the app; the prebuilt drivers
+use the older write-counting heuristic.
+
+For filenames, the filter asks Filter Manager for the normalized path, then
+the opened path. Paging writes use only cached names. If neither is available
+(for example, for some filesystem metadata), the app still counts the bytes
+under `#:\unknown.file`. A saturated record queue can drop writes.
+
+To check write capture on a test machine, build the optional
+`driver_writeback_test` target in `benchmarks`. With the rebuilt driver attached
+to an uncompressed local NTFS test volume and the GUI disconnected, run
+`driver_writeback_test.exe X:\TestFolder` elevated, using an existing directory.
+It checks that direct, buffered-and-flushed, and mapped-and-flushed overwrites
+each report 65,536 bytes under the correct long Unicode filename.
+
 ## Requirements
 
 ### Build

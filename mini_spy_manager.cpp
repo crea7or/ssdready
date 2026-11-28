@@ -435,15 +435,25 @@ void MiniSpyManager::VolumeToDriveName(LPCWSTR file_name, CString& drive_name) {
     volumes_ptr_.reset(pending);
   }
 
-  if (!volumes_ptr_ || !file_name || *file_name == L'\0') {
+  if (!file_name || *file_name == L'\0' || wcscmp(file_name, L"<NO NAME>") == 0) {
     drive_name = L"#:\\unknown.file";
     return;
   }
 
   const std::wstring_view file_path(file_name);
+  if (!volumes_ptr_) {
+    drive_name = L"#:";
+    drive_name += file_name;
+    return;
+  }
   for (const auto& drive : *volumes_ptr_) {
     const auto& volume_name = drive.volume_name;
-    if (volume_name.empty() || !drive.HasDriveLetter() || file_path.compare(0, volume_name.size(), volume_name) != 0) {
+    if (volume_name.empty() || !drive.HasDriveLetter() || file_path.size() < volume_name.size()) {
+      continue;
+    }
+    const int chars = static_cast<int>(volume_name.size());
+    if (file_path.compare(0, volume_name.size(), volume_name) != 0 &&
+        CompareStringOrdinal(file_name, chars, volume_name.data(), chars, TRUE) != CSTR_EQUAL) {
       continue;
     }
     // Match a complete volume name, not a prefix of another volume number.
@@ -501,8 +511,10 @@ std::size_t MiniSpyManager::RetrieveLogRecordsBatch(void* buffer, DWORD bytes_re
     }
     RECORD_DATA data;
     std::memcpy(&data, encoded + offsetof(LOG_RECORD, Data), sizeof(data));
+    // The new driver already excludes cached writes. Older shipped drivers
+    // report cache copies as well, and use the original paging heuristic.
     if (logging && data.CallbackMajorId == kWriteMajorFunction &&
-        ((data.IrpFlags & kInputOperation) == 0 || std::wmemchr(name, L'$', end - name))) {
+        ((type & RECORD_TYPE_NONCACHED_WRITE) || !(data.IrpFlags & kInputOperation) || std::wmemchr(name, L'$', end - name))) {
       auto& item = items->emplace_back();
       if (collect_processes)
         ResolveProcessById(static_cast<DWORD>(data.ProcessId), item.process_name);

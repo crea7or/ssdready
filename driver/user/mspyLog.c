@@ -20,6 +20,7 @@ __user_code
 #include <stdio.h>
 #include <windows.h>
 #include <stdlib.h>
+#include <wchar.h>
 #include <winioctl.h>
 #include "mspyLog.h"
 
@@ -50,21 +51,27 @@ __user_code
 			  BOOLEAN TranslateFileTag( __in PLOG_RECORD logRecord	 )
 {
 	PFLT_TAG_DATA_BUFFER TagData;
-	ULONG Length;
+	ULONG Length, offset, available;
+	ULONG pathOffset = FIELD_OFFSET(FLT_TAG_DATA_BUFFER, MountPointReparseBuffer.PathBuffer);
 	
 	// The reparse data structure starts in the NAME field, point to it.
 	TagData = (PFLT_TAG_DATA_BUFFER) &logRecord->Name[0];
 	
 	//	See if MOUNT POINT tag
-	if (TagData->FileTag == IO_REPARSE_TAG_MOUNT_POINT) 
+	available = logRecord->Length - FIELD_OFFSET(LOG_RECORD, Name);
+	if (available >= pathOffset && TagData->FileTag == IO_REPARSE_TAG_MOUNT_POINT)
 	{
 		
 		//	calculate how much to copy
-		Length = min( MAX_NAME_SPACE - sizeof(UNICODE_NULL), TagData->MountPointReparseBuffer.SubstituteNameLength );
+		Length = TagData->MountPointReparseBuffer.SubstituteNameLength;
+		offset = TagData->MountPointReparseBuffer.SubstituteNameOffset;
+		if ((offset | Length) % sizeof(WCHAR) || offset > available - pathOffset ||
+			Length > available - pathOffset - offset)
+			return FALSE;
 		
 		//	Position the reparse name at the proper position in the buffer.
 		//	Note that we are doing an overlapped copy
-		MoveMemory( &logRecord->Name[0],TagData->MountPointReparseBuffer.PathBuffer,Length );
+		MoveMemory( logRecord->Name, (PCHAR)TagData + pathOffset + offset, Length );
 		
 		logRecord->Name[Length/sizeof(WCHAR)] = UNICODE_NULL;
 		return TRUE;
@@ -114,7 +121,7 @@ DWORD WINAPI RetrieveLogRecords(	 __in LPVOID lpParameter	)
 #pragma warning(pop)
 		
 		//	Check to see if we should shut down.
-		if (context->CleaningUp) 
+		if (InterlockedCompareExchange(&context->CleaningUp, 0, 0))
 		{
 			break;
 		}
@@ -151,24 +158,23 @@ DWORD WINAPI RetrieveLogRecords(	 __in LPVOID lpParameter	)
 		//	Logic to write record to screen and/or file
 		for (;;) 
 		{
-			if (used+FIELD_OFFSET(LOG_RECORD,Name) > bytesReturned) 
+			if (bytesReturned > sizeof(alignedBuffer) || bytesReturned-used < (ULONG)FIELD_OFFSET(LOG_RECORD,Name))
 			{
 				break;
 			}
 			
 			if (pLogRecord->Length < (sizeof(LOG_RECORD)+sizeof(WCHAR)))
 			{
-				printf( "UNEXPECTED LOG_RECORD->Length: length=%d expected>=%d\n", pLogRecord->Length, (sizeof(LOG_RECORD)+sizeof(WCHAR)));
+				printf( "UNEXPECTED LOG_RECORD length: %lu\n", pLogRecord->Length );
 				break;
 			}
 			
-			used += pLogRecord->Length;
-			
-			if (used > bytesReturned) 
+			if (pLogRecord->Length > bytesReturned - used || pLogRecord->Length % sizeof(PVOID))
 			{
 				printf( "UNEXPECTED LOG_RECORD size: used=%d bytesReturned=%d\n", used, bytesReturned);
 				break;
 			}
+			used += pLogRecord->Length;
 			
 			pRecordData = &pLogRecord->Data;
 			
@@ -183,11 +189,14 @@ DWORD WINAPI RetrieveLogRecords(	 __in LPVOID lpParameter	)
 				}
 			}
 			
+			if (!wmemchr(pLogRecord->Name, L'\0', (pLogRecord->Length - FIELD_OFFSET(LOG_RECORD, Name)) / sizeof(WCHAR)))
+				break;
 			if (context->LogToScreen) 
 			{
 				ScreenDump( pLogRecord->SequenceNumber, pLogRecord->Name, pRecordData );
 			}
 			
+			EnterCriticalSection(&context->FileLock);
 			if (context->LogToFile) 
 			{
 				FileDump( pLogRecord->SequenceNumber, pLogRecord->Name, pRecordData, context->OutputFile );
@@ -222,6 +231,7 @@ DWORD WINAPI RetrieveLogRecords(	 __in LPVOID lpParameter	)
 				}
 			}
 			
+			LeaveCriticalSection(&context->FileLock);
 			// Move to next LOG_RECORD
 			pLogRecord = (PLOG_RECORD)Add2Ptr(pLogRecord,pLogRecord->Length);
 		}
@@ -234,7 +244,6 @@ DWORD WINAPI RetrieveLogRecords(	 __in LPVOID lpParameter	)
 	}
 	
 	printf( "Log: Shutting down\n" );
-	ReleaseSemaphore( context->ShutDown, 1, NULL );
 	printf( "Log: All done\n" );
 	return 0;
 }
@@ -774,270 +783,17 @@ void PrintIrpCode(	   __in UCHAR MajorCode,	__in UCHAR MinorCode,	 __in_opt FILE
 }
 
 
-/*++
-	Routine Description:
-
-	Formats the values in a SystemTime struct into the buffer
-	passed in.	The resulting string is NULL terminated.  The format
-	for the time is:
-	hours:minutes:seconds:milliseconds
-  
-	Arguments:
-	
-	SystemTime - the struct to format
-	Buffer - the buffer to place the formatted time in
-	BufferLength - the size of the buffer
-	  
-	Return Value:
-		
-	The length of the string returned in Buffer.
-		  
---*/
-ULONG FormatSystemTime( __in SYSTEMTIME *SystemTime, __out_bcount(BufferLength) CHAR *Buffer, __in ULONG BufferLength )
+// The SsdSpy wire record has byte counts and a PID, but no timestamps,
+// kernel object addresses, thread ID, or generic IRP arguments.
+VOID FileDump(ULONG SequenceNumber, WCHAR CONST *Name, PRECORD_DATA RecordData, FILE *File)
 {
-	ULONG returnLength = 0;
-	
-	if (BufferLength < TIME_BUFFER_LENGTH) 
-	{
-		// Buffer is too short so exit
-		return 0;
-	}
-	
-	returnLength = sprintf_s( Buffer,	BufferLength,	"%02d:%02d:%02d:%03d",	SystemTime->wHour,	SystemTime->wMinute,	SystemTime->wSecond, SystemTime->wMilliseconds );
-	
-	return returnLength;
+	fprintf(File, "%08lx\tPID=%Iu\t", SequenceNumber, RecordData->ProcessId);
+	PrintIrpCode(RecordData->CallbackMajorId, RecordData->CallbackMinorId, File, TRUE);
+	fprintf(File, "\tflags=%08lx\tstatus=%08lx\twrite=%lu\tread=%I64u\t%ls\n",
+		RecordData->IrpFlags, RecordData->Status, RecordData->WriteDataLength, RecordData->ReadDataLength, Name);
 }
 
-
-/*++
-	Routine Description:
-
-	Prints a Data log record to the specified file.  The output is in a tab
-	delimited format with the fields in the following order:
-  
-	SequenceNumber, OriginatingTime, CompletionTime, CallbackMajorId, CallbackMinorId,
-	Flags, NoCache, Paging I/O, Synchronous, Synchronous paging, FileName,
-	ReturnStatus, FileName
-	
-	  
-	Arguments:
-		
-	SequenceNumber - the sequence number for this log record
-	Name - the name of the file that this Irp relates to
-	RecordData - the Data record to print
-	File - the file to print to
-		  
-	Return Value:
-			
-	None.
-			  
---*/
-VOID FileDump (  __in ULONG SequenceNumber,  __in WCHAR CONST *Name,  __in PRECORD_DATA RecordData,  __in FILE *File  )
+VOID ScreenDump(ULONG SequenceNumber, WCHAR CONST *Name, PRECORD_DATA RecordData)
 {
-	FILETIME localTime;
-	SYSTEMTIME systemTime;
-	CHAR time[TIME_BUFFER_LENGTH];
-	static BOOLEAN didFileHeader = FALSE;
-	
-	//
-	// Is this an Irp or a FastIo?
-	//
-	
-	if (!didFileHeader) 
-	{
-		
-#if defined(_WIN64)
-		fprintf( File, "Opr\t  SeqNum  \t PreOp Time \tPostOp Time \t Process.Thrd\t          Major Operation          \t          Minor Operation          \t   IrpFlags    \t      DevObj      \t     FileObj      \t    Transactn     \t    status:inform            \t      Arg 1       \t      Arg 2       \t      Arg 3       \t      Arg 4       \t      Arg 5       \t  Arg 6   \tName\n");
-		fprintf( File, "---\t----------\t------------\t------------\t-------------\t-----------------------------------\t-----------------------------------\t---------------\t------------------\t------------------\t------------------\t-----------------------------\t------------------\t------------------\t------------------\t------------------\t------------------\t----------\t--------------------------------------------------\n");
-#else
-		fprintf( File, "Opr\t  SeqNum  \t PreOp Time \tPostOp Time \t Process.Thrd\t          Major Operation          \t          Minor Operation          \t   IrpFlags    \t  DevObj  \t FileObj  \tTransactn \t    status:inform    \t  Arg 1   \t  Arg 2   \t  Arg 3   \t  Arg 4   \t  Arg 5   \t  Arg 6   \tName\n");
-		fprintf( File, "---\t----------\t------------\t------------\t-------------\t-----------------------------------\t-----------------------------------\t---------------\t----------\t----------\t----------\t---------------------\t----------\t----------\t----------\t----------\t----------\t----------\t--------------------------------------------------\n");
-#endif
-		didFileHeader = TRUE;
-	}
-	
-	// Is this an Irp or a FastIo?
-	if (RecordData->Flags & FLT_CALLBACK_DATA_IRP_OPERATION) 
-	{
-		fprintf( File, "IRP");
-	} 
-	else if (RecordData->Flags & FLT_CALLBACK_DATA_FAST_IO_OPERATION) 
-	{
-		fprintf( File, "FIO");
-	} 
-	else if (RecordData->Flags & FLT_CALLBACK_DATA_FS_FILTER_OPERATION) 
-	{
-		fprintf( File, "FSF");
-	} 
-	else 
-	{
-		fprintf( File, "ERR");
-	}
-	
-	//	Print the sequence number
-	fprintf( File, "\t0x%08X", SequenceNumber );
-	
-	// Convert originating time
-	FileTimeToLocalFileTime( (FILETIME *)&(RecordData->OriginatingTime), &localTime );
-	FileTimeToSystemTime( &localTime, &systemTime );
-	
-	if (FormatSystemTime( &systemTime, time, TIME_BUFFER_LENGTH )) 
-	{
-		fprintf( File, "\t%-12s", time );
-	} 
-	else 
-	{
-		fprintf( File, "\t%-12s", TIME_ERROR );
-	}
-	
-	// Convert completion time
-	FileTimeToLocalFileTime( (FILETIME *)&(RecordData->CompletionTime), &localTime );
-	FileTimeToSystemTime( &localTime, &systemTime );
-	
-	if (FormatSystemTime( &systemTime, time, TIME_BUFFER_LENGTH )) 
-	{
-		fprintf( File, "\t%-12s", time );
-	} 
-	else 
-	{
-		fprintf( File, "\t%-12s", TIME_ERROR );
-	}
-	
-	fprintf(File, "\t%8x.%-4x ", RecordData->ProcessId, RecordData->ThreadId);
-	
-	PrintIrpCode( RecordData->CallbackMajorId, RecordData->CallbackMinorId, File, TRUE );
-	
-	// Interpret set IrpFlags
-	fprintf( File, "\t0x%08lx ", RecordData->IrpFlags );
-	fprintf( File, "%s", (RecordData->IrpFlags & IRP_NOCACHE) ? "N":"-" );
-	fprintf( File, "%s", (RecordData->IrpFlags & IRP_PAGING_IO) ? "P":"-" );
-	fprintf( File, "%s", (RecordData->IrpFlags & IRP_SYNCHRONOUS_API) ? "S":"-" );
-	fprintf( File, "%s", (RecordData->IrpFlags & IRP_SYNCHRONOUS_PAGING_IO) ? "Y":"-" );
-	
-	fprintf( File, "\t0x%08p", (PVOID) RecordData->DeviceObject );
-	fprintf( File, "\t0x%08p", (PVOID) RecordData->FileObject );
-	fprintf( File, "\t0x%08p", (PVOID) RecordData->Transaction );
-	fprintf( File, "\t0x%08lx:0x%p", RecordData->Status, (PVOID)RecordData->Information );
-	
-	fprintf( File, "\t0x%p", RecordData->Arg1 );
-	fprintf( File, "\t0x%p", RecordData->Arg2 );
-	fprintf( File, "\t0x%p", RecordData->Arg3 );
-	fprintf( File, "\t0x%p", RecordData->Arg4 );
-	fprintf( File, "\t0x%p", RecordData->Arg5 );
-	fprintf( File, "\t0x%08I64x", RecordData->Arg6.QuadPart );
-	
-	fprintf( File, "\t%S", Name );
-	fprintf( File, "\n" );
+	FileDump(SequenceNumber, Name, RecordData, stdout);
 }
-
-
-/*++
-	Routine Description:
-
-	Prints a Irp log record to the screen in the following order:
-	SequenceNumber, OriginatingTime, CompletionTime, IrpMajor, IrpMinor,
-	Flags, IrpFlags, NoCache, Paging I/O, Synchronous, Synchronous paging,
-	FileName, ReturnStatus, FileName
-  
-	Arguments:
-	
-	SequenceNumber - the sequence number for this log record
-	Name - the file name to which this Irp relates
-	RecordData - the Irp record to print
-	  
-	Return Value:
-		
-	None.
-		  
---*/
-VOID ScreenDump(   __in ULONG SequenceNumber,  __in WCHAR CONST *Name,	__in PRECORD_DATA RecordData  )
-{
-	FILETIME localTime;
-	SYSTEMTIME systemTime;
-	CHAR time[TIME_BUFFER_LENGTH];
-	static BOOLEAN didScreenHeader = FALSE;
-	
-	// Is this an Irp or a FastIo?
-	if (!didScreenHeader) 
-	{
-		
-#if defined(_WIN64)
-		printf("Opr  SeqNum   PreOp Time  PostOp Time   Process.Thrd      Major/Minor Operation          IrpFlags          DevObj           FileObj          Transact       status:inform                               Arguments                                                                             Name\n");
-		printf("--- -------- ------------ ------------ ------------- ----------------------------------- ------------- ---------------- ---------------- ---------------- ------------------------- --------------------------------------------------------------------------------------------------------- -----------------------------------\n");
-#else
-		printf("Opr  SeqNum   PreOp Time  PostOp Time   Process.Thrd      Major/Minor Operation          IrpFlags      DevObj   FileObj  Transact   status:inform                               Arguments                             Name\n");
-		printf("--- -------- ------------ ------------ ------------- ----------------------------------- ------------- -------- -------- -------- ----------------- ----------------------------------------------------------------- -----------------------------------\n");
-#endif
-		didScreenHeader = TRUE;
-	}
-	
-	//	Display informatoin
-	if (RecordData->Flags & FLT_CALLBACK_DATA_IRP_OPERATION) 
-	{
-		printf( "IRP ");
-	} 
-	else if (RecordData->Flags & FLT_CALLBACK_DATA_FAST_IO_OPERATION) 
-	{
-		printf( "FIO ");
-	} 
-	else if (RecordData->Flags & FLT_CALLBACK_DATA_FS_FILTER_OPERATION) 
-	{
-		printf( "FSF " );
-	} 
-	else 
-	{
-		printf( "ERR ");
-	}
-	
-	printf( "%08X ", SequenceNumber );
-	
-	
-	// Convert originating time
-	FileTimeToLocalFileTime( (FILETIME *)&(RecordData->OriginatingTime), &localTime );
-	FileTimeToSystemTime( &localTime,  &systemTime );
-	
-	if (FormatSystemTime( &systemTime, time, TIME_BUFFER_LENGTH )) 
-	{
-		printf( "%-12s ", time );
-	} 
-	else 
-	{
-		printf( "%-12s ", TIME_ERROR );
-	}
-	
-	// Convert completion time
-	FileTimeToLocalFileTime( (FILETIME *)&(RecordData->CompletionTime), &localTime );
-	FileTimeToSystemTime( &localTime, &systemTime );
-	
-	if (FormatSystemTime( &systemTime, time, TIME_BUFFER_LENGTH )) 
-	{
-		printf( "%-12s ", time );
-	} 
-	else 
-	{
-		printf( "%-12s ", TIME_ERROR );
-	}
-	
-	printf("%8x.%-4x ", RecordData->ProcessId, RecordData->ThreadId);
-	
-	PrintIrpCode( RecordData->CallbackMajorId,	RecordData->CallbackMinorId, NULL, TRUE );
-	
-	// Interpret set IrpFlags
-	printf( "%08lx ", RecordData->IrpFlags );
-	printf( "%s", (RecordData->IrpFlags & IRP_NOCACHE) ? "N":"-" );
-	printf( "%s", (RecordData->IrpFlags & IRP_PAGING_IO) ? "P":"-" );
-	printf( "%s", (RecordData->IrpFlags & IRP_SYNCHRONOUS_API) ? "S":"-" );
-	printf( "%s ", (RecordData->IrpFlags & IRP_SYNCHRONOUS_PAGING_IO) ? "Y":"-" );
-	
-	printf( "%08p ", (PVOID) RecordData->DeviceObject );
-	printf( "%08p ", (PVOID) RecordData->FileObject );
-	printf( "%08p ", (PVOID) RecordData->Transaction );
-	printf( "%08lx:%p ", RecordData->Status, (PVOID)RecordData->Information );
-	
-	printf( "1:%p 2:%p 3:%p 4:%p 5:%p 6:%08I64x ",	RecordData->Arg1,	RecordData->Arg2, RecordData->Arg3, RecordData->Arg4, RecordData->Arg5, RecordData->Arg6.QuadPart );
-	
-	printf( "%S", Name );
-	printf( "\n" );
-	PrintIrpCode( RecordData->CallbackMajorId,	RecordData->CallbackMinorId,NULL,FALSE );
-}
-

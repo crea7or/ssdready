@@ -97,12 +97,6 @@ Routine Description:
 	enough memory to do so and we have not exceed our maximum buffer
 	count.
 
-	NOTE:  Because there is no interlock between testing if we have exceeded
-		   the record allocation limit and actually increment the in use
-		   count it is possible to temporarily allocate one or two buffers
-		   more then the limit.  Because this is such a rare situation there
-		   is not point to handling this.
-
 	NOTE:  This code must be NON-PAGED because it can be called on the
 		   paging path or at DPC level.
 
@@ -123,9 +117,8 @@ PRECORD_LIST SpyAllocateBuffer ( __out PULONG RecordType )
 	//
 	//	See if we have room to allocate more buffers
 	//
-	if (MiniSpyData.RecordsAllocated < MiniSpyData.MaxRecordsToAllocate) 
+	if (InterlockedIncrement( &MiniSpyData.RecordsAllocated ) <= MiniSpyData.MaxRecordsToAllocate)
 	{
-		InterlockedIncrement( &MiniSpyData.RecordsAllocated );
 		newBuffer = ExAllocateFromNPagedLookasideList( &MiniSpyData.FreeBufferList );
 		if (newBuffer == NULL) 
 		{
@@ -143,6 +136,7 @@ PRECORD_LIST SpyAllocateBuffer ( __out PULONG RecordType )
 		//	No more room to allocate memory, return we didn't get a buffer and why.
 		//
 		newRecordType = RECORD_TYPE_FLAG_EXCEED_MEMORY_ALLOWANCE;
+		InterlockedDecrement( &MiniSpyData.RecordsAllocated );
 		newBuffer = NULL;
 	}
 
@@ -236,6 +230,7 @@ PRECORD_LIST SpyNewRecord (	VOID )
 		// Init the new record
 		//
 		newRecord->LogRecord.RecordType = initialRecordType;
+		newRecord->LogRecord.Reserved = 0;
 		newRecord->LogRecord.Length = sizeof(LOG_RECORD);
 		newRecord->LogRecord.SequenceNumber = InterlockedIncrement( &MiniSpyData.LogSequenceNumber );
 		RtlZeroMemory( &newRecord->LogRecord.Data, sizeof( RECORD_DATA ) );
@@ -263,6 +258,13 @@ Return Value:
 	None.
 
 --*/
+// Keep long-name allocations inside the same nonpaged budget as 512-byte
+// lookaside entries. Length is finalized before a record can be queued.
+static LONG SpyRecordUnits( ULONG WireLength )
+{
+	return (LONG)((FIELD_OFFSET( RECORD_LIST, LogRecord ) + WireLength + RECORD_SIZE - 1) / RECORD_SIZE);
+}
+
 VOID SpyFreeRecord (__in PRECORD_LIST Record)
 {
 	if (FlagOn(Record->LogRecord.RecordType,RECORD_TYPE_FLAG_STATIC)) 
@@ -271,9 +273,15 @@ VOID SpyFreeRecord (__in PRECORD_LIST Record)
 		// This was our static buffer, mark it available.
 		//
 		ASSERT(MiniSpyData.StaticBufferInUse);
-		MiniSpyData.StaticBufferInUse = FALSE;
+		InterlockedExchange( &MiniSpyData.StaticBufferInUse, FALSE );
 	} 
-	else 
+	else if (Record->LogRecord.Length > MAX_LOG_RECORD_LENGTH)
+	{
+		LONG units = SpyRecordUnits( Record->LogRecord.Length );
+		ExFreePoolWithTag( Record, SPY_TAG );
+		InterlockedExchangeAdd( &MiniSpyData.RecordsAllocated, -units );
+	}
+	else
 	{
 		SpyFreeBuffer( Record );
 	}
@@ -300,44 +308,43 @@ Return Value:
 	None.
 
 --*/
-VOID SpySetRecordName ( __inout PLOG_RECORD LogRecord,__in PUNICODE_STRING Name )
+PRECORD_LIST SpySetRecordName ( __inout PRECORD_LIST Record, __in PUNICODE_STRING Name )
 {
-	ULONG nameCopyLength;
-	PCHAR copyPointer = (PCHAR)LogRecord->Name;
-
-	if (NULL != Name) 
+	ULONG header = FIELD_OFFSET( LOG_RECORD, Name );
+	ULONG length = (ULONG)ROUND_TO_SIZE( header + Name->Length + sizeof(WCHAR), sizeof(PVOID) );
+	UNICODE_STRING unknown = RTL_CONSTANT_STRING( L"<NO NAME>" );
+	if (length > MAX_LOG_RECORD_LENGTH)
 	{
-		//
-		//	Need space for NULL termination
-		//
-		if (Name->Length > (MAX_NAME_SPACE - sizeof( UNICODE_NULL ))) 
+		PRECORD_LIST large = NULL;
+		LONG units = SpyRecordUnits( length );
+		LONG before = InterlockedExchangeAdd( &MiniSpyData.RecordsAllocated, units );
+		if (before <= MiniSpyData.MaxRecordsToAllocate - units)
 		{
-			nameCopyLength = MAX_NAME_SPACE - sizeof( UNICODE_NULL );
-		} 
-		else 
-		{
-			nameCopyLength = (ULONG)Name->Length;
+			// ExAllocatePool2 is unavailable on early Windows 10 releases.
+#pragma warning(suppress:4996)
+			large = ExAllocatePoolWithTag( NonPagedPoolNx, FIELD_OFFSET( RECORD_LIST, LogRecord ) + length, SPY_TAG );
 		}
-
-		//
-		//	We will always round up log-record length to sizeof(PVOID) so that
-		//	the next log record starts on the right PVOID boundary to prevent
-		//	IA64 alignment faults.	The length of the record of course
-		//	includes the additional NULL at the end.
-		//
-		LogRecord->Length = ROUND_TO_SIZE( (LogRecord->Length +	nameCopyLength + sizeof( UNICODE_NULL )),  sizeof( PVOID ) );
-		//	The pre-operation callback builds most names in place.
-		RtlMoveMemory( copyPointer, Name->Buffer, nameCopyLength );
-
-		//
-		//	Null terminate the name
-		//
-		copyPointer += nameCopyLength;
-
-		*((PWCHAR) copyPointer) = UNICODE_NULL;
-
-		ASSERT(LogRecord->Length <= MAX_LOG_RECORD_LENGTH);
+		if (large != NULL)
+		{
+			RtlCopyMemory( &large->LogRecord, &Record->LogRecord, header );
+			large->LogRecord.RecordType &= ~RECORD_TYPE_FLAG_STATIC;
+			SpyFreeRecord( Record );
+			Record = large;
+		}
+		else
+		{
+			InterlockedExchangeAdd( &MiniSpyData.RecordsAllocated, -units );
+			Record->LogRecord.RecordType |= before <= MiniSpyData.MaxRecordsToAllocate - units ?
+				RECORD_TYPE_FLAG_OUT_OF_MEMORY : RECORD_TYPE_FLAG_EXCEED_MEMORY_ALLOWANCE;
+			Record->LogRecord.Reserved = 0;
+			Name = &unknown;
+			length = (ULONG)ROUND_TO_SIZE( header + Name->Length + sizeof(WCHAR), sizeof(PVOID) );
+		}
 	}
+	Record->LogRecord.Length = length;
+	RtlCopyMemory( Record->LogRecord.Name, Name->Buffer, Name->Length );
+	RtlZeroMemory( (PCHAR)Record->LogRecord.Name + Name->Length, length - header - Name->Length );
+	return Record;
 }
 
 
@@ -400,7 +407,7 @@ VOID SpyLogPreOperationData( __in PFLT_CALLBACK_DATA Data,	__in PCFLT_RELATED_OB
 //	recordData->DeviceObject	= (FILE_ID)devObj;
 //	recordData->FileObject		= (FILE_ID)FltObjects->FileObject;
 //	recordData->Transaction 	= (FILE_ID)FltObjects->Transaction;
-	recordData->ProcessId		= (FILE_ID)PsGetCurrentProcessId();
+	recordData->ProcessId		= (FILE_ID)FltGetRequestorProcessId( Data );
 //	recordData->ThreadId		= (FILE_ID)PsGetCurrentThreadId();
 
 
@@ -524,6 +531,14 @@ VOID SpyLog ( __in PRECORD_LIST RecordList )
 	KIRQL oldIrql;
 
 	KeAcquireSpinLock(&MiniSpyData.OutputBufferLock, &oldIrql);
+	if (RecordList->LogRecord.Data.ReadDataLength != (ULONG)MiniSpyData.SessionGeneration)
+	{
+		KeReleaseSpinLock(&MiniSpyData.OutputBufferLock, oldIrql);
+		SpyFreeRecord( RecordList );
+		return;
+	}
+	RecordList->LogRecord.Data.ReadDataLength = MiniSpyData.PendingReadBytes;
+	MiniSpyData.PendingReadBytes = 0;
 	InsertTailList(&MiniSpyData.OutputBufferList, &RecordList->List);
 	KeReleaseSpinLock(&MiniSpyData.OutputBufferLock, oldIrql);
 }
@@ -556,13 +571,14 @@ Return Value:
 		hold even one record and we have data to return.
 
 --*/
-NTSTATUS SpyGetLog ( __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLength) PUCHAR OutputBuffer,  __in ULONG OutputBufferLength,  __out PULONG ReturnOutputBufferLength )
+NTSTATUS SpyGetLog ( __in ULONG Generation, __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLength) PUCHAR OutputBuffer,  __in ULONG OutputBufferLength,  __out PULONG ReturnOutputBufferLength )
 {
 	LIST_ENTRY batch;
 	PLIST_ENTRY pList;
 	PLOG_RECORD pLogRecord;
 	PRECORD_LIST pRecordList;
 	ULONG batchLength = 0;
+	ULONG recordsTaken = 0;
 	ULONG bytesWritten = 0;
 	NTSTATUS status = STATUS_SUCCESS;
 	KIRQL oldIrql;
@@ -571,13 +587,19 @@ NTSTATUS SpyGetLog ( __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLen
 	InitializeListHead( &batch );
 
 	//
-	//	Take every record that fits in one lock hold. Copying to the user
+	//	Bound the work per spin-lock hold even for a large caller buffer.
+	//	Copying to the user
 	//	buffer can fault, so it must happen after the lock is released.
 	//
 	KeAcquireSpinLock( &MiniSpyData.OutputBufferLock, &oldIrql );
 
+	if ((ULONG)MiniSpyData.SessionGeneration != Generation)
+	{
+		KeReleaseSpinLock( &MiniSpyData.OutputBufferLock, oldIrql );
+		return STATUS_PORT_DISCONNECTED;
+	}
 	recordsAvailable = !IsListEmpty( &MiniSpyData.OutputBufferList );
-	while (!IsListEmpty( &MiniSpyData.OutputBufferList )) 
+	while (!IsListEmpty( &MiniSpyData.OutputBufferList ))
 	{
 		pRecordList = CONTAINING_RECORD( MiniSpyData.OutputBufferList.Flink, RECORD_LIST, List );
 		pLogRecord = &pRecordList->LogRecord;
@@ -586,10 +608,10 @@ NTSTATUS SpyGetLog ( __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLen
 		//	If no filename was set then make it into a NULL file name.
 		//	We have to always start a new log record on a PVOID aligned boundary.
 		//
-		if (REMAINING_NAME_SPACE( pLogRecord ) == MAX_NAME_SPACE) 
+		if (pLogRecord->Length == sizeof(LOG_RECORD))
 		{
 			pLogRecord->Length += ROUND_TO_SIZE( sizeof( UNICODE_NULL ), sizeof( PVOID ) );
-			pLogRecord->Name[0] = UNICODE_NULL;
+			RtlZeroMemory( pLogRecord->Name, sizeof( PVOID ) );
 		}
 
 		if (pLogRecord->Length > OutputBufferLength - batchLength) 
@@ -599,6 +621,15 @@ NTSTATUS SpyGetLog ( __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLen
 		RemoveHeadList( &MiniSpyData.OutputBufferList );
 		InsertTailList( &batch, &pRecordList->List );
 		batchLength += pLogRecord->Length;
+		if (++recordsTaken == 64 && batchLength < OutputBufferLength)
+		{
+			// Keep filling the caller's batch without monopolizing the lock.
+			KeReleaseSpinLock( &MiniSpyData.OutputBufferLock, oldIrql );
+			KeAcquireSpinLock( &MiniSpyData.OutputBufferLock, &oldIrql );
+			if ((ULONG)MiniSpyData.SessionGeneration != Generation)
+				break;
+			recordsTaken = 0;
+		}
 	}
 
 	KeReleaseSpinLock( &MiniSpyData.OutputBufferLock, oldIrql );
@@ -606,7 +637,7 @@ NTSTATUS SpyGetLog ( __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLen
 	//
 	//	Protect access to raw user-mode OutputBuffer with an exception handler
 	//
-	try 
+	__try
 	{
 		for (pList = batch.Flink; pList != &batch; pList = pList->Flink) 
 		{
@@ -615,7 +646,7 @@ NTSTATUS SpyGetLog ( __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLen
 			bytesWritten += pLogRecord->Length;
 		}
 	} 
-	except( EXCEPTION_EXECUTE_HANDLER ) 
+	__except( EXCEPTION_EXECUTE_HANDLER )
 	{
 		status = GetExceptionCode();
 	}
@@ -626,12 +657,17 @@ NTSTATUS SpyGetLog ( __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLen
 		//	Put the whole batch back in front, in order, for the next request.
 		//
 		KeAcquireSpinLock( &MiniSpyData.OutputBufferLock, &oldIrql );
-		while (!IsListEmpty( &batch )) 
+		if ((ULONG)MiniSpyData.SessionGeneration == Generation && !IsListEmpty( &batch ))
 		{
-			InsertHeadList( &MiniSpyData.OutputBufferList, RemoveTailList( &batch ) );
+			PLIST_ENTRY head = &MiniSpyData.OutputBufferList;
+			batch.Blink->Flink = head->Flink;
+			head->Flink->Blink = batch.Blink;
+			head->Flink = batch.Flink;
+			batch.Flink->Blink = head;
+			InitializeListHead( &batch );
 		}
 		KeReleaseSpinLock( &MiniSpyData.OutputBufferLock, oldIrql );
-		return status;
+		bytesWritten = 0;
 	}
 
 	while (!IsListEmpty( &batch )) 
@@ -642,7 +678,7 @@ NTSTATUS SpyGetLog ( __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLen
 	//
 	//	Set proper status
 	//
-	if (bytesWritten == 0) 
+	if (NT_SUCCESS( status ) && bytesWritten == 0)
 	{
 		//
 		//	Either nothing is queued, or the next record does not fit.
@@ -680,19 +716,24 @@ VOID SpyEmptyOutputBufferList ( VOID )
 	PLIST_ENTRY pList;
 	PRECORD_LIST pRecordList;
 	KIRQL oldIrql;
+	LIST_ENTRY detached;
 
+	InitializeListHead( &detached );
 	KeAcquireSpinLock( &MiniSpyData.OutputBufferLock, &oldIrql );
-
-	while (!IsListEmpty( &MiniSpyData.OutputBufferList )) 
+	MiniSpyData.PendingReadBytes = 0;
+	if (!IsListEmpty( &MiniSpyData.OutputBufferList ))
 	{
-		pList = RemoveHeadList( &MiniSpyData.OutputBufferList );
-		KeReleaseSpinLock( &MiniSpyData.OutputBufferLock, oldIrql );
+		detached = MiniSpyData.OutputBufferList;
+		detached.Flink->Blink = detached.Blink->Flink = &detached;
+		InitializeListHead( &MiniSpyData.OutputBufferList );
+	}
+	KeReleaseSpinLock( &MiniSpyData.OutputBufferLock, oldIrql );
+	while (!IsListEmpty( &detached ))
+	{
+		pList = RemoveHeadList( &detached );
 		pRecordList = CONTAINING_RECORD( pList, RECORD_LIST, List );
 		SpyFreeRecord( pRecordList );
-		KeAcquireSpinLock( &MiniSpyData.OutputBufferLock, &oldIrql );
 	}
-
-	KeReleaseSpinLock( &MiniSpyData.OutputBufferLock, oldIrql );
 }
 
 //---------------------------------------------------------------------------

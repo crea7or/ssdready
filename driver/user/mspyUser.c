@@ -149,13 +149,13 @@ int _cdecl main ( __in int argc, __in_ecount( argc ) char *argv[] )
 	DWORD result;
 	ULONG threadId;
 	HANDLE thread = NULL;
-	LOG_CONTEXT context;
-	CHAR inputChar;
+	LOG_CONTEXT context = {0};
+	int inputChar;
 	
 	//
 	// Initialize handle in case of error
 	//	
-	context.ShutDown = NULL;
+	InitializeCriticalSection(&context.FileLock);
 	
 	//
 	// Open the port that is used to talk to
@@ -176,20 +176,12 @@ int _cdecl main ( __in int argc, __in_ecount( argc ) char *argv[] )
 	// Initialize the fields of the LOG_CONTEXT
 	//	
 	context.Port = port;
-	context.ShutDown = CreateSemaphore( NULL, 0, 1, L"MiniSpy shut down" );
 	context.CleaningUp = FALSE;
 	context.LogToFile = FALSE;
 	context.LogToScreen = FALSE;  //don't start logging yet
 	context.NextLogToScreen = TRUE;
 	context.OutputFile = NULL;
 	
-	if ( context.ShutDown == NULL ) 
-	{
-		result = GetLastError();
-		printf( "Could not create semaphore: %d\n", result );
-		DisplayError( result );
-		goto Main_Exit;
-	}
 	
 	//
 	// Check the valid parameters for startup
@@ -236,14 +228,14 @@ int _cdecl main ( __in int argc, __in_ecount( argc ) char *argv[] )
 	//
 	context.LogToScreen = context.NextLogToScreen;
 	
-	while ( inputChar = ( CHAR )getchar()) 
+	while ((inputChar = getchar()) != EOF)
 	{
 		CHAR *parms[NUM_PARAMS];
 		CHAR commandLine[CMDLINE_SIZE+1];
 		INT parmCount, count;
 		DWORD returnValue = SUCCESS;
 		BOOL newParm;
-		CHAR ch;
+		int ch;
 		
 		if ( inputChar == '\n' ) 
 		{
@@ -271,9 +263,11 @@ int _cdecl main ( __in int argc, __in_ecount( argc ) char *argv[] )
 				
 				parmCount = 0;
 				newParm = TRUE;
-				for ( count = 0; ( count < CMDLINE_SIZE ) && (( ch = ( CHAR )getchar()) != '\n' );	count++ )
+				for ( count = 0; ( count < CMDLINE_SIZE ) && (( ch = getchar()) != '\n' );	count++ )
 				{
-					commandLine[count] = ch;
+					if (ch == EOF)
+						goto Main_Cleanup;
+					commandLine[count] = (CHAR)ch;
 					
 					if ( newParm && ( ch != ' ' )) 
 					{
@@ -345,18 +339,13 @@ Main_Cleanup:
 	// Set the Cleaning up flag to TRUE to notify other threads
 	// that we are cleaning up
 	//
-	context.CleaningUp = TRUE;
+	InterlockedExchange(&context.CleaningUp, TRUE);
 	
 	//
 	// Wait for everyone to shut down
 	//
 	
-	WaitForSingleObject( context.ShutDown, INFINITE );
-	
-	if ( context.LogToFile ) 
-	{
-		fclose( context.OutputFile );
-	}
+	WaitForSingleObject( thread, INFINITE );
 	
 Main_Exit:
 	
@@ -364,10 +353,9 @@ Main_Exit:
 	// Clean up the data that is always around and exit
 	//
 	
-	if( context.ShutDown ) 
-	{
-		CloseHandle( context.ShutDown );
-	}
+	if (context.OutputFile)
+		fclose(context.OutputFile);
+	DeleteCriticalSection(&context.FileLock);
 	
 	if ( thread ) 
 	{
@@ -586,10 +574,12 @@ DWORD InterpretCommand ( __in int argc, __in_ecount( argc ) char *argv[], __in P
 				if ( Context->LogToFile ) 
 				{
 					printf( " Stop logging to file \n" );
+					EnterCriticalSection(&Context->FileLock);
 					Context->LogToFile = FALSE;
 					assert( Context->OutputFile );
 					fclose( Context->OutputFile );
 					Context->OutputFile = NULL;
+					LeaveCriticalSection(&Context->FileLock);
 				}
 				else 
 				{
@@ -605,9 +595,11 @@ DWORD InterpretCommand ( __in int argc, __in_ecount( argc ) char *argv[], __in P
 					
 					parm = argv[parmIndex];
 					printf( " Log to file %s\n", parm );
-					Context->OutputFile = fopen( parm, "w" );
-					assert( Context->OutputFile );
-					Context->LogToFile = TRUE;
+					EnterCriticalSection(&Context->FileLock);
+					Context->LogToFile = (fopen_s(&Context->OutputFile, parm, "w") == 0);
+					LeaveCriticalSection(&Context->FileLock);
+					if (!Context->LogToFile)
+						fprintf(stderr, "Could not open log file %s\n", parm);
 				}
 				break;
 				
@@ -767,7 +759,7 @@ void ListDevices( VOID )
 	__nullterminated WCHAR driveLetter[15] = { 0 };
 	ULONG instanceCount;
 	
-	try 
+	__try
 	{
 		
 		//
@@ -778,7 +770,7 @@ void ListDevices( VOID )
 		
 		if ( IS_ERROR( hResult )) 
 		{
-			leave;
+			__leave;
 		}
 		
 		assert( INVALID_HANDLE_VALUE != volumeIterator );
@@ -817,7 +809,7 @@ void ListDevices( VOID )
 			hResult = S_OK;
 		}
 	} 
-	finally 
+	__finally
 	{
 		
 		if ( INVALID_HANDLE_VALUE != volumeIterator ) 

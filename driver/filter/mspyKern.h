@@ -118,10 +118,10 @@ typedef struct _MINISPY_DATA
     __volatile LONG LogSequenceNumber;
 
 
-    //  Bytes read since the last delivered record; that record carries them
-    //  in ReadDataLength. Updated from every CPU, so access it only through
-    //  SpyAddReadBytes and SpyTakeReadBytes.
-    __volatile LONG64 PendingReadBytes;
+    // Odd while connected. I/O completing in a later session is discarded.
+    volatile LONG SessionGeneration;
+    // Protected by OutputBufferLock; taken when a write enters the queue.
+    ULONGLONG PendingReadBytes;
 
 #if MINISPY_VISTA
 
@@ -164,46 +164,6 @@ typedef struct _MINISPY_TRANSACTION_CONTEXT {
 
 extern MINISPY_DATA MiniSpyData;
 
-//
-//  32-bit builds have no 64-bit add/exchange intrinsics, so they loop on
-//  InterlockedCompareExchange64. These are safe at IRQL <= DISPATCH_LEVEL.
-//
-
-FORCEINLINE
-VOID
-SpyAddReadBytes (
-    __in LONG64 Bytes
-    )
-{
-#if defined(_WIN64)
-    InterlockedExchangeAdd64( &MiniSpyData.PendingReadBytes, Bytes );
-#else
-    LONG64 current;
-
-    do {
-        current = MiniSpyData.PendingReadBytes;
-    } while (InterlockedCompareExchange64( &MiniSpyData.PendingReadBytes, current + Bytes, current ) != current);
-#endif
-}
-
-FORCEINLINE
-LONG64
-SpyTakeReadBytes (
-    VOID
-    )
-{
-#if defined(_WIN64)
-    return InterlockedExchange64( &MiniSpyData.PendingReadBytes, 0 );
-#else
-    LONG64 current;
-
-    do {
-        current = MiniSpyData.PendingReadBytes;
-    } while (InterlockedCompareExchange64( &MiniSpyData.PendingReadBytes, 0, current ) != current);
-    return current;
-#endif
-}
-
 #define DEFAULT_MAX_RECORDS_TO_ALLOCATE     100000
 //#define MAX_RECORDS_TO_ALLOCATE             L"MaxRecords"
 
@@ -232,6 +192,14 @@ SpyPreOperationCallback (
     __inout PFLT_CALLBACK_DATA Data,
     __in PCFLT_RELATED_OBJECTS FltObjects,
     __deref_out_opt PVOID *CompletionContext
+    );
+
+FLT_POSTOP_CALLBACK_STATUS
+SpyPostCreateName (
+    __inout PFLT_CALLBACK_DATA Data,
+    __in PCFLT_RELATED_OBJECTS FltObjects,
+    __in_opt PVOID CompletionContext,
+    __in FLT_POST_OPERATION_FLAGS Flags
     );
 
 FLT_POSTOP_CALLBACK_STATUS
@@ -294,9 +262,9 @@ SpyFreeRecord (
     __in PRECORD_LIST Record
     );
 
-VOID
+PRECORD_LIST
 SpySetRecordName (
-    __inout PLOG_RECORD LogRecord,
+    __inout PRECORD_LIST Record,
     __in PUNICODE_STRING Name
     );
 
@@ -327,6 +295,7 @@ SpyLog (
 
 NTSTATUS
 SpyGetLog (
+    __in ULONG Generation,
     __out_bcount_part(OutputBufferLength,*ReturnOutputBufferLength) PUCHAR OutputBuffer,
     __in ULONG OutputBufferLength,
     __out PULONG ReturnOutputBufferLength

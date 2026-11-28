@@ -97,6 +97,22 @@ void TestRecords() {
   Check(batch && batch->size() == 1 && batch->front().file_name == L"C:\\Folder\\file.dat", "Volume mapping is preserved");
   Check(manager.GetStatistics().read_bytes == 3, "Read accounting follows publication");
 
+  const std::wstring leaf = std::wstring(180, L'a') + L"\\" + std::wstring(160, L'b') + L"-\u8cc7\u6599.dat";
+  Record writeback(L"\\device\\harddiskvolume42\\" + leaf);
+  writeback.Set(offsetof(LOG_RECORD, Data) + offsetof(RECORD_DATA, IrpFlags), ULONG(0x43)); // noncached synchronous paging
+  Check(writeback.Retrieve(manager) == 0, "Keep original paging policy for unmarked legacy records");
+  writeback.Set(offsetof(LOG_RECORD, RecordType), ULONG(RECORD_TYPE_NONCACHED_WRITE));
+  Check(writeback.Retrieve(manager) == 1, "Keep an ordinary file's completed writeback");
+  batch = manager.GetNextBatchToProcess();
+  Check(batch && batch->front().file_name == (L"C:\\" + leaf).c_str() && batch->front().written_bytes == 7,
+        "Writeback preserves long Unicode filenames and maps the volume case-insensitively");
+  Record unnamed(L"<NO NAME>");
+  unnamed.Set(offsetof(LOG_RECORD, RecordType), ULONG(RECORD_TYPE_NONCACHED_WRITE));
+  unnamed.Set(offsetof(LOG_RECORD, Data) + offsetof(RECORD_DATA, IrpFlags), ULONG(0x43));
+  Check(unnamed.Retrieve(manager) == 1, "A name cache miss does not lose writeback bytes");
+  batch = manager.GetNextBatchToProcess();
+  Check(batch && batch->front().file_name == L"#:\\unknown.file", "An unresolved name has its own bucket");
+
   // A valid prefix is retained if the following record is malformed.
   auto combined = record.storage;
   combined.insert(combined.end(), record.storage.begin(), record.storage.end());

@@ -1,0 +1,100 @@
+; SsdSpy file system minifilter for Windows 10 and Windows 11, x64 only.
+; These are Microsoft's MiniSpy sample altitudes, not a separate SsdSpy allocation.
+[Version]
+Signature   = "$Windows NT$"
+Class       = ActivityMonitor
+ClassGuid   = {b86dff51-a31e-4bac-b3cf-e8cfe75c9fc2}
+Provider    = %Vendor%
+DriverVer   = 01/31/2011,1.1.0.0
+CatalogFile = ssdspy.cat
+PnpLockdown = 1
+
+[DestinationDirs]
+SsdSpy.Files = 13
+SsdSpy.DownlevelFiles = 12
+SsdSpy.DownlevelDeleteFiles = 12
+
+[DefaultInstall.NTamd64.10.0...26100]
+CopyFiles = SsdSpy.Files
+
+[DefaultInstall.NTamd64.10.0...26100.Services]
+AddService = SsdSpy,,SsdSpy.Service
+
+[SsdSpy.Service]
+DisplayName    = %Description%
+ServiceBinary  = %13%\ssdspy.sys
+ServiceType    = 2
+StartType      = 3
+ErrorControl   = 1
+Dependencies   = FltMgr
+LoadOrderGroup = "FSFilter Activity Monitor"
+AddReg         = SsdSpy.Instances
+
+[SsdSpy.Instances]
+HKR,"Parameters\Instances","DefaultInstance",0x0,%Top%
+HKR,"Parameters\Instances\%Top%","Altitude",0x0,%TopAltitude%
+HKR,"Parameters\Instances\%Top%","Flags",0x10001,1
+HKR,"Parameters\Instances\%Middle%","Altitude",0x0,%MiddleAltitude%
+HKR,"Parameters\Instances\%Middle%","Flags",0x10001,1
+HKR,"Parameters\Instances\%Bottom%","Altitude",0x0,%BottomAltitude%
+HKR,"Parameters\Instances\%Bottom%","Flags",0x10001,1
+
+; Windows 10 (including builds predating run-from-Driver-Store) and
+; Windows 11 before 24H2 use the Instances key directly under the service.
+[DefaultInstall.NTamd64]
+CopyFiles = SsdSpy.DownlevelFiles
+
+[DefaultInstall.NTamd64.Services]
+AddService = SsdSpy,,SsdSpy.DownlevelService
+
+[DefaultUninstall.NTamd64]
+LegacyUninstall = 1
+DelFiles = SsdSpy.DownlevelDeleteFiles
+
+[DefaultUninstall.NTamd64.Services]
+DelService = SsdSpy,0x200
+
+[SsdSpy.DownlevelService]
+DisplayName    = %Description%
+ServiceBinary  = %12%\ssdspy.sys
+ServiceType    = 2
+StartType      = 3
+ErrorControl   = 1
+Dependencies   = FltMgr
+LoadOrderGroup = "FSFilter Activity Monitor"
+AddReg         = SsdSpy.DownlevelInstances
+
+[SsdSpy.DownlevelInstances]
+HKR,"Instances","DefaultInstance",0x0,%Top%
+HKR,"Instances\%Top%","Altitude",0x0,%TopAltitude%
+HKR,"Instances\%Top%","Flags",0x10001,1
+HKR,"Instances\%Middle%","Altitude",0x0,%MiddleAltitude%
+HKR,"Instances\%Middle%","Flags",0x10001,1
+HKR,"Instances\%Bottom%","Altitude",0x0,%BottomAltitude%
+HKR,"Instances\%Bottom%","Flags",0x10001,1
+
+[SsdSpy.DownlevelFiles]
+ssdspy.sys
+
+[SsdSpy.DownlevelDeleteFiles]
+ssdspy.sys
+
+[SsdSpy.Files]
+ssdspy.sys
+
+[SourceDisksFiles]
+ssdspy.sys = 1
+
+[SourceDisksNames]
+1 = %Disk%,,,
+
+[Strings]
+Vendor      = "CEZEO software Ltd."
+Description = "SsdReady file system activity monitor"
+Disk        = "SsdSpy driver package"
+Top            = "SsdSpy - Top Instance"
+TopAltitude    = "385100"
+Middle         = "SsdSpy - Middle Instance"
+MiddleAltitude = "370000"
+Bottom         = "SsdSpy - Bottom Instance"
+BottomAltitude = "361000"
