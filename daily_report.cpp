@@ -6,9 +6,9 @@
 #include <algorithm>
 #include <cstdio>
 
-#include "build_version.h"
+// #include "build_version.h"  // Only needed by the disabled HTTP sender.
 
-#pragma comment(lib, "wininet.lib")
+// #pragma comment(lib, "wininet.lib")
 
 namespace {
 constexpr char kStateHeader[] = "SsdReadyDailyReport 1";
@@ -265,6 +265,7 @@ BOOL DailyReportState::Load(const CString& path) {
   return TRUE;
 }
 
+#if 0  // Server posting is temporarily disabled; retain the implementation for later.
 ReportResult SendDailyReport(const std::string& body) {
   struct Handle {
     HINTERNET value = nullptr;
@@ -313,6 +314,8 @@ ReportResult SendDailyReport(const std::string& body) {
     return ReportResult::kSent;
   return status >= 400 && status < 500 && status != 408 && status != 429 ? ReportResult::kRejected : ReportResult::kFailed;
 }
+
+#endif
 
 CString DailyReporter::Today() {
   SYSTEMTIME now;

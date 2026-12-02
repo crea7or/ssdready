@@ -93,7 +93,7 @@ enum class ReportResult {
 };
 
 // POSTs one JSON report to kDailyReportUrl. Blocks; call off the UI thread.
-ReportResult SendDailyReport(const std::string& body);
+// ReportResult SendDailyReport(const std::string& body);  // Server posting is disabled.
 
 // Drives daily reporting and the daily history save from the UI thread.
 // Tick about once a minute, and once after the history is loaded.
@@ -103,7 +103,8 @@ class DailyReporter {
   using Sender = ReportResult (*)(const std::string&);
   using TodayProvider = CString (*)();
 
-  explicit DailyReporter(Sender sender = SendDailyReport, TodayProvider today = Today) : sender_(sender), today_(today) {
+  // Require an explicit sender for the retained tests; no default network sender.
+  explicit DailyReporter(Sender sender, TodayProvider today = Today) : sender_(sender), today_(today) {
   }
 
   DailyReporter(const DailyReporter&) = delete;
