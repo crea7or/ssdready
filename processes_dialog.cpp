@@ -34,7 +34,7 @@ BOOL ProcessesDialog::OnInitDialog() {
   list_.InsertColumn(0, L"Process Name", LVCFMT_LEFT);
   list_.InsertColumn(1, L"Written", LVCFMT_RIGHT);
   list_.InsertColumn(2, L"4 KiB rounded", LVCFMT_RIGHT);
-  list_.InsertColumn(3, L"Est. factor", LVCFMT_RIGHT);
+  list_.InsertColumn(3, L"Amplification", LVCFMT_RIGHT);
 
   list_.SetBkColor(Core()->GetControlBk());
   list_.SetTextColor(Core()->GetTextColor());

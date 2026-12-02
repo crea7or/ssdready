@@ -583,7 +583,7 @@ INT_PTR MainDialog::OnToolHitTest(CPoint point, TOOLINFO* tool_info) const {
     switch (i_hit) {
       case IDC_STATIC_EST:
       case IDC_STATIC_02_03:
-        tooltip = L"Lifetime estimate using 4 KiB-rounded writes/day, selected capacity and an assumed 600 write cycles";
+        tooltip = L"Selected SSD capacity x 600, divided by 4 KiB-rounded writes/day. Assumes 600 full-drive writes over its lifetime.";
         break;
       case IDC_COMBO_SIZES:
       case IDC_STATIC_00_03:

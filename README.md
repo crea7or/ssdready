@@ -66,9 +66,9 @@ each report 65,536 bytes under the correct long Unicode filename.
 - C++20 support. CMake 3.24 or later and Git are additionally needed for the optional tests
   and benchmarks.
 
-The solution and both projects provide **Debug x64** and **Release x64** only.
-The solution builds the GUI and driver installer; it does not build or sign the
-kernel driver.
+`SsdReady.sln` provides **Debug x64** and **Release x64** configurations and
+builds only the monitoring app. It does not build or sign the kernel driver.
+The [optional driver installer](#optional-driver-installer) is a separate project.
 
 ### Monitoring
 
@@ -90,12 +90,7 @@ msbuild SsdReady.sln /m /p:Configuration=Debug /p:Platform=x64
 msbuild SsdReady.sln /m /p:Configuration=Release /p:Platform=x64
 ```
 
-Each configuration produces:
-
-| Output | Purpose |
-| --- | --- |
-| `x64/<Configuration>/SsdReady.exe` | Monitoring application |
-| `x64/<Configuration>/driver_installer.exe` | Driver installation/removal tool |
+Each configuration produces `x64/<Configuration>/SsdReady.exe`.
 
 Release uses static MFC and the static C++ runtime. Debug uses the matching
 Visual Studio debug runtime and dynamic MFC libraries.
@@ -122,16 +117,20 @@ is wrong.
 
 ## Run and monitor
 
-After building Release, use an **elevated PowerShell** at the repository root:
+After building Release, place a compatible `ssdspy.sys` beside `SsdReady.exe`
+and launch the app. For example, from an **elevated PowerShell** at the
+repository root:
 
 ```powershell
 Copy-Item .\drivers\x64\ssdspy.sys .\x64\Release\ssdspy.sys
-& .\x64\Release\driver_installer.exe install
 & .\x64\Release\SsdReady.exe
 ```
 
-The installer expects `ssdspy.sys` beside its executable, copies it to the
-Windows drivers directory, and configures and starts the `SsdSpy` service.
+No separate installer is required. SsdReady starts the existing `SsdSpy`
+service or, if none exists, registers the driver beside the app as a demand-start
+service, configures its minifilter instances, and starts it. On normal shutdown,
+SsdReady stops and removes the service registration, but leaves the `.sys` file
+in place.
 
 1. Use **Menu > Select Drives To Monitor** to select drives.
 2. Click **Start** and run your normal workload. Longer, representative sessions
@@ -169,11 +168,22 @@ An explicit empty drive selection is preserved across restarts; legacy defaults
 still select all eligible drives. The application log keeps its latest 4,096
 messages. Previously saved file details remain available until you clear collected data.
 
-To remove the driver, close SsdReady and run from an elevated PowerShell:
+### Optional driver installer
 
-```powershell
-& .\x64\Release\driver_installer.exe uninstall
-```
+Build [`driver_installer/DriverInstaller.vcxproj`](driver_installer/DriverInstaller.vcxproj)
+separately if you need to deploy the driver to the Windows drivers directory
+without launching the GUI, or clean up an older installation.
+
+- `driver_installer.exe install` copies `ssdspy.sys` from beside the installer to
+  `%SystemRoot%\System32\drivers`, configures the `SsdSpy` service to use that
+  copy, and starts it.
+- `driver_installer.exe uninstall` stops and removes the service if present and
+  deletes the copy in the Windows drivers directory.
+
+Run these commands elevated, with SsdReady closed. If you later run SsdReady
+with the installer-created service, the app still removes the service
+registration on normal shutdown. Use the standalone `uninstall` command to
+remove the system-directory copy even if the app has already removed the service.
 
 ## NTFS system files and special names
 
@@ -392,7 +402,7 @@ read-only. For a 105 MB history with 16 million items, the default output is
 | Location | Contents |
 | --- | --- |
 | Root C++ sources | MFC interface, monitoring workers, statistics, settings, and history codec |
-| `DriverInstaller/` | Driver service installation/removal utility |
+| `driver_installer/` | Optional standalone driver deployment and cleanup tool |
 | `drivers/` | Prebuilt driver binaries; use `drivers/x64/` with current builds |
 | `benchmarks/` | Shared-production-code benchmarks and regression tests |
 | `cmake/` | Version definition and `build_version.h` generator |
