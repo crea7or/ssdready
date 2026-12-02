@@ -8,6 +8,9 @@ where writes go, which processes generate them, and how much data your workload
 writes per day. The project is now available free of charge under the
 [MIT license](LICENSE).
 
+Daily anonymous statistics reporting is currently disabled. Monitoring remains
+local; see [daily report status](#daily-write-report).
+
 The [SsdReady website](https://www.ssdready.com/) describes the application's
 background and original workflow. Its older free/paid edition descriptions do
 not describe the licensing of this open-source repository.
@@ -49,7 +52,7 @@ the opened path. Paging writes use only cached names. If neither is available
 Writes without a resolved name appear under `#:\unknown.file`. A saturated record queue can drop writes.
 
 To check write capture on a test machine, build the optional
-`driver_writeback_test` target in `benchmarks`. With the rebuilt driver attached
+`driver_writeback_test` target in `tests`. With the rebuilt driver attached
 to an uncompressed local NTFS test volume and the GUI disconnected, run
 `driver_writeback_test.exe X:\TestFolder` elevated, using an existing directory.
 It checks that direct, buffered-and-flushed, and mapped-and-flushed overwrites
@@ -64,7 +67,7 @@ each report 65,536 bytes under the correct long Unicode filename.
 - Windows SDK **10.0.26100.0**, as selected by `SsdReady.vcxproj`, or retarget the
   project to your installed SDK.
 - C++20 support. CMake 3.24 or later and Git are additionally needed for the optional tests
-  and benchmarks.
+  and regression tests.
 
 `SsdReady.sln` provides **Debug x64** and **Release x64** configurations and
 builds only the monitoring app. It does not build or sign the kernel driver.
@@ -295,62 +298,31 @@ not change the **Start minimized** preference. Placements are stored in the
 
 ## Daily write report
 
-SsdReady can send one anonymous report a day to
-`https://www.ssdready.com/report/` (`kDailyReportUrl` in `daily_report.h`).
-At the first start it asks whether to send reports; the choice can be changed
-later with **Send a daily anonymous write report** in Options. It is on by
-default.
+Daily statistics reporting is temporarily disabled. There is no startup
+question or reporting option in Options. SsdReady does not generate, save,
+or send daily reports, and does not create a reporting installation ID.
+Existing report files and saved reporting preferences are left untouched.
+Previously queued reports are not sent, and `Daily.Report` is not updated.
+The implementation is retained in the source for possible future use.
+Normal monitoring history is still saved, including immediately after
+**Clear collected data**. The writes-per-day and lifespan estimates in the
+main window remain available; they do not depend on reporting.
 
-Each report is an HTTPS `POST` of JSON:
+## Regression tests
 
-```json
-{"uuid":"0f8fad5b-d9cb-469f-a165-70867728950e","date":"2026-11-21",
- "total_written_bytes":5368709120,"monitored_seconds":61200,
- "processes":{"chrome.exe":2147483648,"System":1073741824}}
-```
-
-- `uuid` is created randomly once per installation and stored in the registry
-  as `m_csUserId`. With `date`, the local calendar day reported, it lets the
-  server ignore duplicates.
-- `total_written_bytes` and `processes` are the bytes written that day, in total
-  and per process name, largest first. Processes with no writes that day are
-  omitted. File and folder names are never sent.
-- `monitored_seconds` is how long monitoring ran that day. Writes are recorded
-  only while SsdReady monitors, so it identifies partial days, such as the day
-  reporting was turned on.
-- Each day is the growth from a baseline taken when the day began. A day that
-  ended while SsdReady was closed is reported at the next start. Days it did
-  not run produce no report. Turning reporting on later starts a new baseline,
-  so the first report covers only that day.
-- The monitoring history is saved at every date change and whenever a baseline
-  is taken, even with reporting off. A crash therefore loses at most part of
-  one day, and the saved counters are never below the baseline. Counters that
-  are lower anyway, for example after a failed save, count as no growth rather
-  than as one huge day.
-- **Clear collected data** keeps the day's writes made so far for its report,
-  then saves the cleared history immediately.
-- Unsent reports are kept in `Daily.Report` next to the history, at most 30.
-  Network and server errors are retried hourly; a 4xx response other than 408
-  or 429 discards the report. Turning the option off deletes the file and any
-  undelivered reports.
-
-## Tests and performance tuning
-
-The Google Benchmark executables exercise the same retrieval and processing
-functions as the application, using real local process names and synthetic
-driver-format records. Build and run the regression suite from the repository
-root with CMake and Git available:
+The native regression suite exercises production monitoring code, history
+formats, process attribution, settings, and UI behavior. It has no Google
+Benchmark dependency and does not download third-party test libraries.
 
 ```powershell
-cmake -S benchmarks -B build/google-benchmark -G "Visual Studio 17 2022" -A x64
-cmake --build build/google-benchmark --config Release --parallel 4
-ctest --test-dir build/google-benchmark -C Release --output-on-failure
+cmake -S tests -B build/tests -G "Visual Studio 17 2022" -A x64
+cmake --build build/tests --config Release --parallel 4
+ctest --test-dir build/tests -C Release --output-on-failure
 ```
 
-Initial configuration downloads the pinned Google Benchmark dependency. See
-[benchmark instructions](benchmarks/README.md) for workload sizes, repetitions,
-cache modes, history-format measurements, and test coverage. Simulated worker
-tests do not install the driver or validate live kernel-driver operation.
+See [test instructions](tests/README.md) for coverage and optional driver
+integration checks. Simulated worker tests do not install the driver or
+validate live kernel-driver operation.
 See the [October code audit](docs/code-audit-2026-10.md) for confirmed findings,
 implemented fixes, and the remaining startup/retention and driver-contract work.
 
@@ -404,7 +376,7 @@ read-only. For a 105 MB history with 16 million items, the default output is
 | Root C++ sources | MFC interface, monitoring workers, statistics, settings, and history codec |
 | `driver_installer/` | Optional standalone driver deployment and cleanup tool |
 | `drivers/` | Prebuilt driver binaries; use `drivers/x64/` with current builds |
-| `benchmarks/` | Shared-production-code benchmarks and regression tests |
+| `tests/` | Native regression tests and shared test fixtures |
 | `cmake/` | Version definition and `build_version.h` generator |
 | `tools/history_export/` | Command-line export of a saved history to JSON |
 | `docs/` | History format and measured performance details |
@@ -418,4 +390,3 @@ retained in the source:
 
 - `minispy.h` contains Microsoft Corporation's MiniSpy copyright notice.
 - `buffered_device_context.h` retains Keith Rule's copyright and permission notice.
-- Google Benchmark is a separate test dependency with its own license.

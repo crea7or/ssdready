@@ -22,7 +22,8 @@ BOOL InterfaceSettings::SaveSettings() {
   saved = section.WriteInt(L"m_boolAutoExpandFolders", auto_expand_folders_) && saved;
   saved = section.WriteInt(L"m_boolSortTreeByWriteSize", sort_tree_by_write_size_) && saved;
   saved = section.WriteString(L"m_csSelectedDrives", selected_drives_) && saved;
-  if (!saved || !SaveDailyReportSettings())
+  // SaveDailyReportSettings();  // Daily reporting is temporarily disabled.
+  if (!saved)
     return FALSE;
 
   const auto run = RegistrySection::Open(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", true);
@@ -48,6 +49,10 @@ BOOL InterfaceSettings::LoadSettings() {
   auto_expand_folders_ = section.GetInt(L"m_boolAutoExpandFolders", FALSE) != 0;
   sort_tree_by_write_size_ = section.GetInt(L"m_boolSortTreeByWriteSize", TRUE) != 0;
   selected_drives_ = section.GetString(L"m_csSelectedDrives");
+  daily_report_enabled_ = false;
+  daily_report_asked_ = false;
+  user_id_.Empty();
+#if 0  // Daily reporting settings and installation IDs are temporarily disabled.
   daily_report_enabled_ = section.GetInt(L"m_boolDailyReport", TRUE) != 0;
   daily_report_asked_ = section.GetInt(L"m_boolDailyReportAsked", FALSE) != 0;
   user_id_ = section.GetString(L"m_csUserId");
@@ -60,10 +65,13 @@ BOOL InterfaceSettings::LoadSettings() {
       user_id_.MakeLower();
     }
   }
+#endif
   return TRUE;
 }
 
 BOOL InterfaceSettings::SaveDailyReportSettings() {
+  return TRUE;  // Daily reporting is temporarily disabled; do not persist report settings.
+#if 0
   const auto section = Registry()->OpenSection(section_, true);
   if (!section)
     return FALSE;
@@ -71,4 +79,5 @@ BOOL InterfaceSettings::SaveDailyReportSettings() {
   saved = section.WriteInt(L"m_boolDailyReportAsked", daily_report_asked_) && saved;
   saved = section.WriteString(L"m_csUserId", user_id_) && saved;
   return saved;
+#endif
 }

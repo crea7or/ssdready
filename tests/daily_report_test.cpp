@@ -34,9 +34,10 @@ void TestDayGrowth() {
 
   // Duplicate slots for one name merge, unchanged processes are omitted, and a
   // new process counts in full. Largest first; equal sizes order by name.
-  Check(state.Update(L"2026-11-21",
-                     Totals(2500, 86450, {{L"chrome.exe", 700}, {L"CHROME.EXE", 100}, {L"System", 400}, {L"new\"app.exe", 1300}, {L"b.exe", 200}}),
-                     L"id") == Result::kReported,
+  Check(state.Update(
+            L"2026-11-21",
+            Totals(2500, 86450, {{L"chrome.exe", 700}, {L"CHROME.EXE", 100}, {L"System", 400}, {L"new\"app.exe", 1300}, {L"b.exe", 200}}),
+            L"id") == Result::kReported,
         "A later day queues the previous day's report");
   Check(state.pending().size() == 1 && state.day() == L"2026-11-21", "One report queued and baseline moved");
   Check(state.pending().front() ==
@@ -104,8 +105,12 @@ void TestPersistence(const std::filesystem::path& folder) {
   Check(loaded.pending() == state.pending(), "Loaded baseline and carried writes match");
   Check(loaded.pending().back().find("\"Cleared.exe\":50") != std::string::npos, "Carried process names survive a restart");
 
-  for (const char* invalid : {"", "garbage\n", "SsdReadyDailyReport 1\ntotal\tabc\n", "SsdReadyDailyReport 1\nunknown\t1\n",
-                              "SsdReadyDailyReport 1\ntotal\t99999999999999999999\n", "SsdReadyDailyReport 1\nr\tnot json\n",
+  for (const char* invalid : {"",
+                              "garbage\n",
+                              "SsdReadyDailyReport 1\ntotal\tabc\n",
+                              "SsdReadyDailyReport 1\nunknown\t1\n",
+                              "SsdReadyDailyReport 1\ntotal\t99999999999999999999\n",
+                              "SsdReadyDailyReport 1\nr\tnot json\n",
                               "SsdReadyDailyReport 1\nc\t12\n"}) {
     File file(false, false);
     Check(file.Open(path, File::kModeWrite | File::kCreate) && file.Write(invalid, strlen(invalid)) && file.Close(), "Write invalid state");
@@ -173,6 +178,7 @@ class Session {
   explicit Session(const std::filesystem::path& folder) : previous_(g_application_core), core_(ApplicationCore::StartupMode::kHeadless) {
     g_application_core = &core_;
     core_.GetRuntimeSettings()->user_data_folder_ = folder.c_str();
+    core_.GetInterfaceSettings()->daily_report_enabled_ = true;  // Exercise the retained reporting implementation explicitly.
     core_.GetInterfaceSettings()->user_id_ = L"0f8fad5b-d9cb-469f-a165-70867728950e";
     auto volumes = std::make_unique<DriveInfoList>();
     auto& drive = volumes->emplace_back();
@@ -359,17 +365,15 @@ void TestDeliveryFailure(const std::filesystem::path& folder) {
 void TestSettings() {
   InterfaceSettings first;
   InterfaceSettings second;
-  // Without saved values the defaults apply and every load creates a random ID.
+  // Disabled reporting neither opts in nor generates an installation ID.
   SettingsRegistry registry(HKEY_CURRENT_USER, L"Software\\CEZEO software\\SsdReady\\DailyReportTest-Missing");
   SettingsRegistry* previous = g_settings_registry;
   g_settings_registry = &registry;
   const BOOL loaded = first.LoadSettings() && second.LoadSettings();
   g_settings_registry = previous;
   Check(loaded, "Load default settings");
-  Check(first.daily_report_enabled_ && !first.daily_report_asked_, "Reporting defaults to on and not yet asked");
-  Check(first.user_id_.GetLength() == 36 && first.user_id_[8] == L'-' && first.user_id_ == CString(first.user_id_).MakeLower(),
-        "User ID is a lowercase UUID");
-  Check(first.user_id_ != second.user_id_, "User IDs are random");
+  Check(!first.daily_report_enabled_ && !first.daily_report_asked_, "Reporting remains disabled without a startup prompt");
+  Check(first.user_id_.IsEmpty() && second.user_id_.IsEmpty(), "Disabled reporting does not generate installation IDs");
 }
 
 std::filesystem::path FreshFolder(const wchar_t* name) {
@@ -391,8 +395,11 @@ int main() {
     TestClearSlice(FreshFolder(L"ssdready-daily-report-clear"));
     TestDeliveryFailure(FreshFolder(L"ssdready-daily-report-failure"));
     TestSettings();
-    for (const auto* name : {L"ssdready-daily-report-state", L"ssdready-daily-report-slices", L"ssdready-daily-report-opt-in",
-                             L"ssdready-daily-report-clear", L"ssdready-daily-report-failure"})
+    for (const auto* name : {L"ssdready-daily-report-state",
+                             L"ssdready-daily-report-slices",
+                             L"ssdready-daily-report-opt-in",
+                             L"ssdready-daily-report-clear",
+                             L"ssdready-daily-report-failure"})
       std::filesystem::remove_all(std::filesystem::temp_directory_path() / name);
     std::cout << "Daily slices with real writes, crash restart, clear, opt-in later, gaps, JSON, persistence and delivery passed.\n";
     return 0;

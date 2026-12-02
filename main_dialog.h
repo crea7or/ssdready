@@ -68,10 +68,10 @@ class MainDialog : public ResizableDialog {
 
   UINT_PTR timer_ = 0;
   DWORD tree_update_counter_;
-  DWORD daily_report_counter_ = 0;
-  DailyReporter daily_reporter_;
-
-  void AskAboutDailyReport();
+  // Daily reporting is temporarily disabled.
+  // DWORD daily_report_counter_ = 0;
+  // DailyReporter daily_reporter_;
+  // void AskAboutDailyReport();
   DWORD64 estimated_endurance_bytes_ = 0;
 
   BOOL OnInitDialog() override;

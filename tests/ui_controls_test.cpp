@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "benchmark_workload.h"
+#include "test_workload.h"
 #include "buffered_device_context.h"
 #include "dialog_base.h"
 #include "drive_list_ctrl.h"
@@ -394,11 +394,11 @@ void TestProcessPaths(CWnd& parent) {
     }
   } restore;
 
-  ssdready_benchmark::Options options;
+  ssdready_test::Options options;
   options.items = 32;
   options.unique_paths = 8;
   options.processes = 2;
-  ssdready_benchmark::Workload workload(options);
+  ssdready_test::Workload workload(options);
   Check(workload.Retrieve() == options.items && workload.Process() == options.items, "Prepare attributed path data");
   auto& manager = workload.manager();
   auto* scope = const_cast<TreeItem*>(manager.GetRootFolder()->GetChild(0));

@@ -66,7 +66,7 @@ start a background task falls back to synchronous writing. The final task is
 joined and its error checked before writing the end marker or closing the file.
 Loading uses two 1 MiB codec buffers plus the existing file read buffer.
 These buffer counts exclude the compression API's internal workspace and model
-storage. The codec is shared by the app and regression/measurement tool.
+storage. The codec is shared by the app and regression tests.
 
 ## Tests and measurements
 
@@ -75,17 +75,8 @@ raw and compressed blocks, block boundaries, process ordering, Unicode,
 64-bit counters, truncation, corruption, and repaired parent links. Manager
 tests check version 1 migration and that failed loads/saves preserve existing data.
 
-Build the usual benchmark project, then compare three runs on an existing file:
-
-```powershell
-build\google-benchmark\Release\history_format_test.exe "C:\path\Monitored.Files" "C:\Sources\ssdready\build\history-format-measurement"
-```
-
-The input is read only. The output directory receives `history-v1.files` and
-`history-v3.files`. Measurements include codec and buffered/native file I/O,
-but exclude model destruction, UI work, manager locks and final file replacement.
-Repeated loads generally use the Windows file cache. Each loaded model is
-checked against a fingerprint of the full normalized legacy serialization.
+Run the codec checks through the [regression suite](../tests/README.md).
+The timing results below are historical; their measurement harness has been removed.
 
 ### Measured comparison, 2026-10-09
 

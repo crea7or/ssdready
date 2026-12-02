@@ -159,7 +159,7 @@ bool TestNativeResolutionAndConcurrentClear() {
 
   manager.ClearData(FALSE);
   manager.MaintainProcessNameCache();
-  if (!Check(manager.CachedProcessCount() == 0, "Benchmark reset retained PID entries."))
+  if (!Check(manager.CachedProcessCount() == 0, "Test reset retained PID entries."))
     return false;
   manager.ResolveProcessById(id, resolved);
   if (!Check(resolved == name, "Native resolution failed after cache reset."))

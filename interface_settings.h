@@ -22,8 +22,8 @@ class InterfaceSettings : public Settings {
   bool sort_tree_by_write_size_ = true;
   int selected_disk_size_ = -1;
   CString selected_drives_;
-  // Daily write report: on by default, confirmed once at the first start.
-  bool daily_report_enabled_ = true;
+  // Daily reporting is temporarily disabled; retained for later re-enabling.
+  bool daily_report_enabled_ = false;
   bool daily_report_asked_ = false;
   // Random per-installation ID sent with each daily report.
   CString user_id_;

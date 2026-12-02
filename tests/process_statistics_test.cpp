@@ -6,10 +6,11 @@
 #include <iostream>
 #include <stdexcept>
 
-#include "benchmark_workload.h"
+#include "test_workload.h"
 #include "process_list_ctrl.h"
 
 namespace {
+CWinApp test_application;
 void Check(bool condition, const char* message) {
   if (!condition)
     throw std::runtime_error(message);
@@ -105,11 +106,11 @@ void TestStore() {
 }
 
 void TestManagerAndUi() {
-  ssdready_benchmark::Options options;
+  ssdready_test::Options options;
   options.items = 128;
   options.unique_paths = 32;
   options.processes = 8;
-  ssdready_benchmark::Workload workload(options);
+  ssdready_test::Workload workload(options);
   Check(workload.Retrieve() == options.items && workload.Process() == options.items, "Production processing work units");
   auto& manager = workload.manager();
   auto all = manager.GetProcessStatistics(manager.GetRootFolder(), true);
@@ -177,10 +178,10 @@ void TestManagerAndUi() {
 }
 
 void TestProcessPaths() {
-  ssdready_benchmark::Options options;
+  ssdready_test::Options options;
   options.items = 1;
   options.unique_paths = 1;
-  ssdready_benchmark::Workload workload(options);
+  ssdready_test::Workload workload(options);
   auto& manager = workload.manager();
   manager.ClearData(FALSE);
   auto lock = manager.LockData();

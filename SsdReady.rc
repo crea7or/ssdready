@@ -166,8 +166,9 @@ BEGIN
                     "Button",BS_AUTOCHECKBOX | BS_FLAT | WS_TABSTOP,28,66,168,12
     CONTROL         "Sort items in tree by size written ",IDC_CHECK_SORTBYSIZE,
                     "Button",BS_AUTOCHECKBOX | BS_FLAT | WS_TABSTOP,28,84,168,12
-    CONTROL         "Send a daily anonymous write report",IDC_CHECK_DAILY_REPORT,
-                    "Button",BS_AUTOCHECKBOX | BS_FLAT | WS_TABSTOP,28,102,192,12
+    // Daily reporting is temporarily disabled.
+    // CONTROL         "Send a daily anonymous write report",IDC_CHECK_DAILY_REPORT,
+    //                 "Button",BS_AUTOCHECKBOX | BS_FLAT | WS_TABSTOP,28,102,192,12
 END
 
 IDD_DIALOG_PROCESSES DIALOGEX 0, 0, 340, 248

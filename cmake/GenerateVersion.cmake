@@ -3,7 +3,7 @@
 #   cmake -DOUT_FILE=<dir>/build_version.h -P cmake/GenerateVersion.cmake
 #
 # Called before every build by SsdReady.vcxproj (pre-build event) and by
-# benchmarks/CMakeLists.txt. The file is rewritten only when its content
+# tests/CMakeLists.txt. The file is rewritten only when its content
 # changes, so unchanged builds do not recompile anything.
 cmake_minimum_required(VERSION 3.20)
 

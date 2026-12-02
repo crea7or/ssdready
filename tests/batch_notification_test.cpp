@@ -8,9 +8,10 @@
 #include <stdexcept>
 #include <thread>
 
-#include "benchmark_workload.h"
+#include "test_workload.h"
 
 namespace {
+CWinApp test_application;
 using namespace std::chrono_literals;
 
 void Check(MiniSpyManager& manager, bool condition, const char* message) {
@@ -49,14 +50,14 @@ bool WaitUntil(Predicate predicate) {
 }
 
 void TestNotifications() {
-  ssdready_benchmark::Options options;
+  ssdready_test::Options options;
   options.items = 8;
   options.unique_paths = 4;
   options.processes = 2;
-  ssdready_benchmark::Workload workload(options);
+  ssdready_test::Workload workload(options);
   auto& manager = workload.manager();
 
-  Check(manager, !manager.GetNextBatchToProcess() && !manager.ProcessNextLogRecord(), "Nonblocking benchmark calls stay nonblocking");
+  Check(manager, !manager.GetNextBatchToProcess() && !manager.ProcessNextLogRecord(), "Nonblocking work-unit calls stay nonblocking");
 
   auto waiting = std::async(std::launch::async, [&] {
     return manager.GetNextBatchToProcess(true);

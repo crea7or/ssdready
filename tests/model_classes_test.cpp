@@ -10,12 +10,13 @@
 #include <thread>
 
 #include "app_log.h"
-#include "benchmark_workload.h"
+#include "test_workload.h"
 #include "buffered_file.h"
 #include "file_tree_item.h"
 #include "monitoring_tree_ctrl.h"
 
 namespace {
+CWinApp test_application;
 void Check(bool condition, const char* message) {
   if (!condition)
     throw std::runtime_error(message);
@@ -365,11 +366,11 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 3)
       TestNativeFile(argv[1], argv[2]);
     else {
-      ssdready_benchmark::Options options;
+      ssdready_test::Options options;
       options.items = 8;
       options.unique_paths = 4;
       options.processes = 2;
-      ssdready_benchmark::Workload workload(options);
+      ssdready_test::Workload workload(options);
       TestPersistenceAndReset();
       TestFolderIndexAndUi();
       TestLog();

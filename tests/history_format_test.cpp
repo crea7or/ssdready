@@ -4,13 +4,9 @@
 #include "history_format.h"
 
 #include <array>
-#include <chrono>
 #include <cstring>
-#include <filesystem>
 #include <iostream>
 #include <stdexcept>
-
-#include "buffered_file.h"
 
 namespace {
 CWinApp application;
@@ -230,7 +226,8 @@ void TestFormats() {
   v2.bytes[0] = 2;
   Model migrated;
   Check(Decode(v2, migrated) && migrated.processes.Get(0)->has_legacy_writes &&
-            migrated.root.GetDirectProcessWrites().front().has_legacy_writes, "Load historical V2 without inventing rounded bytes");
+            migrated.root.GetDirectProcessWrites().front().has_legacy_writes,
+        "Load historical V2 without inventing rounded bytes");
   migrated.processes.AddWrite(L"p", 3);
   migrated.root.AddWrite(3, 0);
   MemoryFile upgraded;
@@ -238,7 +235,8 @@ void TestFormats() {
   Check(history_format::Save(upgraded, migrated.statistics, migrated.processes, migrated.root) && Decode(upgraded, reopened) &&
             reopened.processes.Get(0)->rounded_written_bytes == 4096 && reopened.processes.Get(0)->has_legacy_writes &&
             reopened.root.GetDirectProcessWrites().front().rounded_written_bytes == 4096 &&
-            reopened.root.GetDirectProcessWrites().front().has_legacy_writes, "V3 keeps measured bytes and legacy coverage on resave");
+            reopened.root.GetDirectProcessWrites().front().has_legacy_writes,
+        "V3 keeps measured bytes and legacy coverage on resave");
   for (std::size_t writes = 0; writes < 7; ++writes) {
     FailingFile failed(writes);
     Check(!history_format::Save(failed, blank.statistics, blank.processes, blank.root) && GetLastError() == ERROR_DISK_FULL,
@@ -300,82 +298,14 @@ void TestFormats() {
   std::cout << "V1 compatibility, V3 round-trip, raw/compressed multi-block data, corruption and Unicode passed.\n";
 }
 
-double LoadPath(const std::filesystem::path& path, Model& model) {
-  const auto start = std::chrono::steady_clock::now();
-  BufferedFile file(false, false);
-  Check(file.Open(path.c_str(), File::kModeRead | File::kShareDenyNone) &&
-            history_format::Load(file, model.statistics, model.processes, model.root) && file.Close(),
-        "Benchmark load");
-  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-}
-
-double SavePath(const std::filesystem::path& path, const Model& model, bool compact) {
-  const auto start = std::chrono::steady_clock::now();
-  if (compact) {
-    File file(false, false);
-    Check(file.Open(path.c_str(), File::kModeWrite | File::kCreate) &&
-              history_format::Save(file, model.statistics, model.processes, model.root) && file.Close(),
-          "Benchmark V3 save");
-  } else {
-    BufferedFile file(false, false);
-    const DWORD version = 1;
-    Check(file.Open(path.c_str(), File::kModeWrite | File::kCreate) && file.Write(&version, sizeof(version)) &&
-              file.Write(&model.statistics, sizeof(model.statistics)) && model.processes.Save(file) && model.root.Save(&file) &&
-              file.Close(),
-          "Benchmark V1 save");
-  }
-  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-}
-
-void Benchmark(const std::filesystem::path& input, const std::filesystem::path& directory) {
-  std::filesystem::create_directories(directory);
-  const auto v1 = directory / L"history-v1.files", v3 = directory / L"history-v3.files";
-  Check(std::filesystem::weakly_canonical(input) != std::filesystem::weakly_canonical(v1) &&
-            std::filesystem::weakly_canonical(input) != std::filesystem::weakly_canonical(v3),
-        "Benchmark outputs must differ from input");
-  Model model;
-  const auto initial = LoadPath(input, model);
-  const auto expected = Fingerprint(model);
-  std::cout << "Initial load: " << initial << "s; input bytes=" << std::filesystem::file_size(input)
-            << "; processes=" << model.processes.records().size() << std::endl;
-  std::array<double, 4> totals{};
-  for (int run = 0; run < 3; ++run) {
-    const auto save1 = SavePath(v1, model, false), save2 = SavePath(v3, model, true);
-    double load1, load2;
-    {
-      Model loaded;
-      load1 = LoadPath(v1, loaded);
-      Check(Fingerprint(loaded) == expected, "V1 benchmark model equality");
-    }
-    {
-      Model loaded;
-      load2 = LoadPath(v3, loaded);
-      Check(Fingerprint(loaded) == expected, "V3 benchmark model equality");
-    }
-    totals[0] += save1;
-    totals[1] += save2;
-    totals[2] += load1;
-    totals[3] += load2;
-    std::cout << "run=" << run + 1 << " save_v1_s=" << save1 << " save_v3_s=" << save2 << " load_v1_s=" << load1 << " load_v3_s=" << load2
-              << std::endl;
-  }
-  std::cout << "mean save_v1_s=" << totals[0] / 3 << " save_v3_s=" << totals[1] / 3 << " load_v1_s=" << totals[2] / 3
-            << " load_v3_s=" << totals[3] / 3 << " v1_bytes=" << std::filesystem::file_size(v1)
-            << " v3_bytes=" << std::filesystem::file_size(v3) << std::endl;
-}
 }  // namespace
 
-int wmain(int argc, wchar_t** argv) {
+int wmain() {
   try {
     Check(AfxWinInit(GetModuleHandle(nullptr), nullptr, GetCommandLine(), 0), "Initialize MFC");
     ApplicationCore core(ApplicationCore::StartupMode::kHeadless);
     g_application_core = &core;
-    if (argc == 3)
-      Benchmark(argv[1], argv[2]);
-    else {
-      Check(argc == 1, "Usage: history_format_test [input output-directory]");
-      TestFormats();
-    }
+    TestFormats();
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << ": Windows error " << GetLastError() << std::endl;

@@ -16,7 +16,7 @@ OptionsDialog::OptionsDialog(CWnd* parent /*=nullptr*/) : DialogBase(OptionsDial
   start_minimized_ = Core()->GetInterfaceSettings()->start_minimized_;
   auto_expand_folders_ = Core()->GetInterfaceSettings()->auto_expand_folders_;
   sort_tree_by_write_size_ = Core()->GetInterfaceSettings()->sort_tree_by_write_size_;
-  daily_report_enabled_ = Core()->GetInterfaceSettings()->daily_report_enabled_;
+  // daily_report_enabled_ = Core()->GetInterfaceSettings()->daily_report_enabled_;
 }
 
 void OptionsDialog::DoDataExchange(CDataExchange* exchange) {
@@ -26,7 +26,7 @@ void OptionsDialog::DoDataExchange(CDataExchange* exchange) {
   DDX_Check(exchange, IDC_CHECK_STARTMINIMIZED, start_minimized_);
   DDX_Check(exchange, IDC_CHECK_AUTOEXPAND, auto_expand_folders_);
   DDX_Check(exchange, IDC_CHECK_SORTBYSIZE, sort_tree_by_write_size_);
-  DDX_Check(exchange, IDC_CHECK_DAILY_REPORT, daily_report_enabled_);
+  // DDX_Check(exchange, IDC_CHECK_DAILY_REPORT, daily_report_enabled_);
   DDX_Control(exchange, IDOK, ok_);
   DDX_Control(exchange, IDCANCEL, cancel_);
   DDX_Control(exchange, IDC_BUTTON_HELP, help_);
@@ -35,7 +35,7 @@ void OptionsDialog::DoDataExchange(CDataExchange* exchange) {
   DDX_Control(exchange, IDC_CHECK_STARTMINIMIZED, check_start_minimized_);
   DDX_Control(exchange, IDC_CHECK_AUTOEXPAND, check_auto_expand_);
   DDX_Control(exchange, IDC_CHECK_SORTBYSIZE, check_sort_files_);
-  DDX_Control(exchange, IDC_CHECK_DAILY_REPORT, check_daily_report_);
+  // DDX_Control(exchange, IDC_CHECK_DAILY_REPORT, check_daily_report_);
 }
 
 BEGIN_MESSAGE_MAP(OptionsDialog, DialogBase)
@@ -51,7 +51,7 @@ BOOL OptionsDialog::OnInitDialog() {
   SetWindowTheme(GetDlgItem(IDC_CHECK_STARTMINIMIZED)->m_hWnd, L"wstr", L"wstr");
   SetWindowTheme(GetDlgItem(IDC_CHECK_AUTOEXPAND)->m_hWnd, L"wstr", L"wstr");
   SetWindowTheme(GetDlgItem(IDC_CHECK_SORTBYSIZE)->m_hWnd, L"wstr", L"wstr");
-  SetWindowTheme(GetDlgItem(IDC_CHECK_DAILY_REPORT)->m_hWnd, L"wstr", L"wstr");
+  // SetWindowTheme(GetDlgItem(IDC_CHECK_DAILY_REPORT)->m_hWnd, L"wstr", L"wstr");
 
   return TRUE;
 }
@@ -65,8 +65,8 @@ void OptionsDialog::OnBnClickedOk() {
   Core()->GetInterfaceSettings()->start_minimized_ = start_minimized_;
   Core()->GetInterfaceSettings()->auto_expand_folders_ = auto_expand_folders_;
   Core()->GetInterfaceSettings()->sort_tree_by_write_size_ = sort_tree_by_write_size_;
-  Core()->GetInterfaceSettings()->daily_report_enabled_ = daily_report_enabled_ != FALSE;
-  Core()->GetInterfaceSettings()->daily_report_asked_ = true;
+  // Core()->GetInterfaceSettings()->daily_report_enabled_ = daily_report_enabled_ != FALSE;
+  // Core()->GetInterfaceSettings()->daily_report_asked_ = true;
 
   if (!Core()->GetInterfaceSettings()->SaveSettings()) {
     AfxMessageBox(L"Could not save all settings. Check registry permissions and try again.");

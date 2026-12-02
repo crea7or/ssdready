@@ -142,9 +142,9 @@ BOOL MainDialog::OnInitDialog() {
     OnButtonStartStop();
   }
 
-  AskAboutDailyReport();
-  // History is loaded, so a day that ended while SsdReady was closed is reported now.
-  daily_reporter_.Tick();
+  // Daily reporting is temporarily disabled.
+  // AskAboutDailyReport();
+  // daily_reporter_.Tick();
 
   Core()->SetStartingUp(FALSE);
 
@@ -220,6 +220,7 @@ void MainDialog::OnButtonStartStop() {
   }
 }
 
+#if 0  // Daily reporting is temporarily disabled.
 void MainDialog::AskAboutDailyReport() {
   auto* settings = Core()->GetInterfaceSettings();
   if (settings->daily_report_asked_)
@@ -238,11 +239,16 @@ void MainDialog::AskAboutDailyReport() {
     AppLog::Get().Add(L"Could not save the daily report choice now; it is saved again on exit.");
 }
 
+#endif
+
 void MainDialog::OnTimer(UINT_PTR timer_id) {
+#if 0  // Daily reporting is temporarily disabled.
   if (++daily_report_counter_ >= 60) {
     daily_report_counter_ = 0;
     daily_reporter_.Tick();
   }
+
+#endif
 
   const auto statistics = Core()->GetManager()->GetStatistics();
   const auto monitored_seconds = statistics.monitored_seconds;
@@ -265,10 +271,12 @@ void MainDialog::OnTimer(UINT_PTR timer_id) {
   SetDlgItemText(IDC_STATIC_MONITORING_TIME, formatted_value);
 
   // day values
-  formatted_value = monitored_seconds ? string_utils::FormatBytes(ui_statistics::DailyBytes(written_bytes, monitored_seconds)) : CString(L"N/A");
+  formatted_value =
+      monitored_seconds ? string_utils::FormatBytes(ui_statistics::DailyBytes(written_bytes, monitored_seconds)) : CString(L"N/A");
   SetDlgItemText(IDC_STATIC_WRITES_DAY, formatted_value);
 
-  formatted_value = monitored_seconds ? string_utils::FormatBytes(ui_statistics::DailyBytes(rounded_bytes, monitored_seconds)) : CString(L"N/A");
+  formatted_value =
+      monitored_seconds ? string_utils::FormatBytes(ui_statistics::DailyBytes(rounded_bytes, monitored_seconds)) : CString(L"N/A");
   SetDlgItemText(IDC_STATIC_WRITES_DAYW, formatted_value);
 
   formatted_value = string_utils::FormatBytes(statistics.read_bytes);
@@ -397,8 +405,11 @@ void MainDialog::MoveControlLeftTo(UINT id, int x, int width) {
 }
 
 void MainDialog::OnBnClickedButtonClearData() {
-  // Keeps today's writes for its daily report and saves the cleared history.
-  daily_reporter_.ClearCollectedData();
+  // daily_reporter_.ClearCollectedData();  // Daily reporting is disabled.
+  auto* manager = Core()->GetManager();
+  manager->ClearData();
+  if (!manager->SaveMonitoredItems())
+    AppLog::Get().Add(L"Could not save the cleared history; the previous saved history was kept.");
 }
 
 void MainDialog::OnBnClickedButtonHelp() {

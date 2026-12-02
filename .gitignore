@@ -29,7 +29,6 @@ ipch
 *.vspx
 .vs/*
 build
-tests
 
 # Local credentials, signing keys, and monitoring captures
 .env

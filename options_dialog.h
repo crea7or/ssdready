@@ -34,14 +34,14 @@ class OptionsDialog : public DialogBase {
   CButton check_start_minimized_;
   CButton check_auto_expand_;
   CButton check_sort_files_;
-  CButton check_daily_report_;
+  // CButton check_daily_report_;
 
   BOOL autostart_session_;
   BOOL start_minimized_;
   BOOL tray_icon_;
   BOOL auto_expand_folders_;
   BOOL sort_tree_by_write_size_;
-  BOOL daily_report_enabled_;
+  // BOOL daily_report_enabled_;
 
  public:
 
