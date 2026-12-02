@@ -15,6 +15,30 @@ The [SsdReady website](https://www.ssdready.com/) describes the application's
 background and original workflow. Its older free/paid edition descriptions do
 not describe the licensing of this open-source repository.
 
+## Support SsdReady
+
+**[Support SsdReady on Patreon](https://patreon.com/crea7or)** and help fund the
+next major update. Background logging, telemetry, and other routine activity
+can generate substantial disk writes even when an app looks idle. SsdReady
+shows which processes and files account for those writes, so users can spot
+unexpected activity and give software vendors concrete feedback.
+
+Patreon support helps cover:
+
+- **Driver signing and release.** The updated driver counts completed noncached
+  filesystem writes rather than counting copies into the Windows file cache
+  as additional writes. Funding helps cover the EV code-signing certificate
+  (estimated at $250–$300 per year), testing, and release work.
+- **Public write statistics.** The planned “Hall of Shame” would publish
+  aggregate write statistics on the SsdReady website so users and vendors can
+  compare background activity. Sharing would be strictly opt-in, with only
+  aggregate, anonymized statistics published. Reporting is currently disabled.
+- **Ongoing development.** Support also covers hosting, maintenance, and the
+  time needed to improve the app.
+
+SsdReady is free and open source. The app and any public statistics will remain
+free to access, whether or not you contribute.
+
 ## Features
 
 - Monitor selected drives with the SsdSpy filesystem minifilter.
@@ -97,6 +121,9 @@ Each configuration produces `x64/<Configuration>/SsdReady.exe`.
 
 Release uses static MFC and the static C++ runtime. Debug uses the matching
 Visual Studio debug runtime and dynamic MFC libraries.
+
+For installer builds, driver certification requirements, and Partner Center
+submission steps, see the [Microsoft Store release instructions](packaging/store/README.md).
 
 ### Versioning
 
